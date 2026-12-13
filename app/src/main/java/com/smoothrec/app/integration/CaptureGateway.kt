@@ -25,6 +25,7 @@ internal object CaptureGateway {
         READY,
         RECORDING,
         PAUSED,
+        STOPPED,
         STOPPING,
         ERROR,
     }
@@ -69,9 +70,15 @@ internal object CaptureGateway {
                         false,
                     )
                     val failed = snapshot.state == State.ERROR
+                    val recordingStopped = snapshot.state in setOf(
+                        State.STOPPING,
+                        State.RECORDING,
+                        State.PAUSED,
+                    )
                     publish(
                         state = when {
                             failed -> State.ERROR
+                            sessionActive && recordingStopped -> State.STOPPED
                             sessionActive -> State.READY
                             else -> State.IDLE
                         },

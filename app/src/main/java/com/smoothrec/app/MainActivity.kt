@@ -69,6 +69,9 @@ class MainActivity : Activity() {
     private var captureSnapshot = CaptureGateway.Snapshot()
     private var captureObserverId: Long? = null
     private var pendingProjectionAfterOverlaySettings = false
+    private var pendingPermissionRationale = false
+    private var pendingProjectionRationale = false
+    private var pendingOverlayRationale = false
     private var activityStarted = false
     private var systemThermalStatus: Int? = null
     private var lastGamingMetricsUpdateMs = 0L
@@ -89,6 +92,14 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+        pendingProjectionAfterOverlaySettings =
+            savedInstanceState?.getBoolean(STATE_PENDING_OVERLAY_SETTINGS) == true
+        pendingPermissionRationale =
+            savedInstanceState?.getBoolean(STATE_PENDING_PERMISSION_RATIONALE) == true
+        pendingProjectionRationale =
+            savedInstanceState?.getBoolean(STATE_PENDING_PROJECTION_RATIONALE) == true
+        pendingOverlayRationale =
+            savedInstanceState?.getBoolean(STATE_PENDING_OVERLAY_RATIONALE) == true
         CaptureGateway.initialize(this)
         captureSnapshot = CaptureGateway.currentSnapshot()
         palette = currentPalette()
@@ -150,6 +161,11 @@ class MainActivity : Activity() {
             ?.let { runCatching { Page.valueOf(it) }.getOrNull() }
             ?: Page.HOME
         showPage(page, animate = false)
+        when {
+            pendingPermissionRationale -> mainHandler.post { requestCapturePermissions() }
+            pendingProjectionRationale -> mainHandler.post { requestScreenCapture() }
+            pendingOverlayRationale -> mainHandler.post { showOverlayPermissionRationale() }
+        }
     }
 
     override fun onStart() {
@@ -177,6 +193,10 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_PAGE, page.name)
+        outState.putBoolean(STATE_PENDING_OVERLAY_SETTINGS, pendingProjectionAfterOverlaySettings)
+        outState.putBoolean(STATE_PENDING_PERMISSION_RATIONALE, pendingPermissionRationale)
+        outState.putBoolean(STATE_PENDING_PROJECTION_RATIONALE, pendingProjectionRationale)
+        outState.putBoolean(STATE_PENDING_OVERLAY_RATIONALE, pendingOverlayRationale)
         super.onSaveInstanceState(outState)
     }
 
@@ -246,6 +266,7 @@ class MainActivity : Activity() {
         fps = preferences.getString(KEY_FPS, DEFAULT_FPS).orEmpty(),
         quality = preferences.getString(KEY_QUALITY, DEFAULT_QUALITY).orEmpty(),
         audioSource = preferences.getString(KEY_AUDIO_SOURCE, DEFAULT_AUDIO_SOURCE).orEmpty(),
+        channels = currentAudioChannelsKey(),
         microphoneEnabled = preferences.getBoolean(KEY_MICROPHONE, true),
         watermarkEnabled = preferences.getBoolean(KEY_WATERMARK, false),
         theme = preferences.getString(KEY_THEME, THEME_SYSTEM).orEmpty(),
@@ -258,6 +279,7 @@ class MainActivity : Activity() {
             -> CaptureGateway.stopRecording(this)
 
             CaptureGateway.State.READY -> CaptureGateway.startRecording(this)
+            CaptureGateway.State.STOPPED -> CaptureGateway.startRecording(this)
 
             CaptureGateway.State.AWAITING_PERMISSION,
             CaptureGateway.State.AWAITING_OVERLAY,
@@ -293,10 +315,14 @@ class MainActivity : Activity() {
             }
         }
         if (required.isEmpty()) {
+            pendingPermissionRationale = false
             requestOptionalOverlayPermission()
             return
         }
-        if (preferences.getBoolean(KEY_CAPTURE_PERMISSION_REQUESTED, false)) {
+        val previouslyRequested = preferences.getBoolean(KEY_CAPTURE_PERMISSION_REQUESTED, false)
+        val canRequestAgain = required.any(::shouldShowRequestPermissionRationale)
+        if (previouslyRequested && !canRequestAgain) {
+            pendingPermissionRationale = false
             CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
             AlertDialog.Builder(this)
                 .setTitle(R.string.capture_permission_title)
@@ -313,9 +339,34 @@ class MainActivity : Activity() {
                 .show()
             return
         }
-        preferences.edit().putBoolean(KEY_CAPTURE_PERMISSION_REQUESTED, true).apply()
+
+        val reasons = buildList {
+            if (Manifest.permission.RECORD_AUDIO in required) {
+                add(getString(R.string.capture_audio_permission_reason))
+            }
+            if (Manifest.permission.WRITE_EXTERNAL_STORAGE in required) {
+                add(getString(R.string.capture_storage_permission_reason))
+            }
+        }
+        pendingPermissionRationale = true
         CaptureGateway.updateUiState(CaptureGateway.State.AWAITING_PERMISSION)
-        requestPermissions(required.toTypedArray(), REQUEST_CAPTURE_PERMISSIONS)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.capture_permission_title)
+            .setMessage(reasons.joinToString("\n\n"))
+            .setPositiveButton(R.string.capture_permission_continue) { _, _ ->
+                pendingPermissionRationale = false
+                preferences.edit().putBoolean(KEY_CAPTURE_PERMISSION_REQUESTED, true).apply()
+                requestPermissions(required.toTypedArray(), REQUEST_CAPTURE_PERMISSIONS)
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                pendingPermissionRationale = false
+                CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
+            }
+            .setOnCancelListener {
+                pendingPermissionRationale = false
+                CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
+            }
+            .show()
     }
 
     private fun requestOptionalOverlayPermission() {
@@ -328,10 +379,16 @@ class MainActivity : Activity() {
         }
         preferences.edit().putBoolean(KEY_OVERLAY_PERMISSION_PROMPTED, true).apply()
         CaptureGateway.updateUiState(CaptureGateway.State.AWAITING_OVERLAY)
+        showOverlayPermissionRationale()
+    }
+
+    private fun showOverlayPermissionRationale() {
+        pendingOverlayRationale = true
         AlertDialog.Builder(this)
             .setTitle(R.string.capture_overlay_title)
             .setMessage(R.string.capture_overlay_message)
             .setPositiveButton(R.string.capture_overlay_enable) { _, _ ->
+                pendingOverlayRationale = false
                 pendingProjectionAfterOverlaySettings = true
                 try {
                     startActivity(
@@ -351,15 +408,20 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton(R.string.capture_overlay_continue) { _, _ ->
+                pendingOverlayRationale = false
                 requestScreenCapture()
             }
-            .setOnCancelListener { requestScreenCapture() }
+            .setOnCancelListener {
+                pendingOverlayRationale = false
+                requestScreenCapture()
+            }
             .show()
     }
 
     private fun requestScreenCapture() {
         val manager = getSystemService(MediaProjectionManager::class.java)
         if (manager == null) {
+            pendingProjectionRationale = false
             CaptureGateway.updateUiState(
                 CaptureGateway.State.ERROR,
                 getString(R.string.capture_start_failed, "MediaProjection unavailable"),
@@ -367,12 +429,49 @@ class MainActivity : Activity() {
             return
         }
         CaptureGateway.updateUiState(CaptureGateway.State.AWAITING_PROJECTION)
-        val consentIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice())
-        } else {
-            manager.createScreenCaptureIntent()
-        }
-        startActivityForResult(consentIntent, REQUEST_SCREEN_CAPTURE)
+        pendingProjectionRationale = true
+        AlertDialog.Builder(this)
+            .setTitle(R.string.capture_projection_rationale_title)
+            .setMessage(R.string.capture_projection_rationale)
+            .setPositiveButton(R.string.capture_projection_continue) { _, _ ->
+                pendingProjectionRationale = false
+                val consentIntent =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        manager.createScreenCaptureIntent(
+                            MediaProjectionConfig.createConfigForUserChoice(),
+                        )
+                    } else {
+                        manager.createScreenCaptureIntent()
+                    }
+                try {
+                    startActivityForResult(consentIntent, REQUEST_SCREEN_CAPTURE)
+                } catch (exception: ActivityNotFoundException) {
+                    CaptureGateway.updateUiState(
+                        CaptureGateway.State.ERROR,
+                        getString(
+                            R.string.capture_start_failed,
+                            exception.localizedMessage ?: exception.javaClass.simpleName,
+                        ),
+                    )
+                } catch (exception: SecurityException) {
+                    CaptureGateway.updateUiState(
+                        CaptureGateway.State.ERROR,
+                        getString(
+                            R.string.capture_start_failed,
+                            exception.localizedMessage ?: exception.javaClass.simpleName,
+                        ),
+                    )
+                }
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                pendingProjectionRationale = false
+                CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
+            }
+            .setOnCancelListener {
+                pendingProjectionRationale = false
+                CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
+            }
+            .show()
     }
 
     private fun applySystemBars() {
@@ -595,7 +694,11 @@ class MainActivity : Activity() {
             background = GlassSkin.circle(palette)
         }
         recordCore.addView(
-            GlassIconView(this, GlassIcon.RECORD, palette),
+            GlassIconView(
+                this,
+                if (shouldStopCapture()) GlassIcon.STOP else GlassIcon.RECORD,
+                palette,
+            ),
             FrameLayout.LayoutParams(28.dp, 28.dp, Gravity.CENTER),
         )
         recordButton.addView(
@@ -753,6 +856,14 @@ class MainActivity : Activity() {
                     R.array.audio_source_options,
                     DEFAULT_AUDIO_SOURCE,
                 ),
+                SettingRow(
+                    GlassIcon.AUDIO,
+                    getString(R.string.audio_channels),
+                    getString(R.string.audio_channels_description),
+                    KEY_AUDIO_CHANNELS,
+                    R.array.audio_channel_options,
+                    DEFAULT_AUDIO_CHANNELS,
+                ),
             ),
             addMicrophoneToggle = true,
         )
@@ -824,10 +935,10 @@ class MainActivity : Activity() {
     }
 
     private fun settingOption(row: SettingRow): View {
-        val storedValue = if (row.preferenceKey == KEY_RESOLUTION) {
-            currentResolutionLabel()
-        } else {
-            preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        val storedValue = when (row.preferenceKey) {
+            KEY_RESOLUTION -> currentResolutionLabel()
+            KEY_AUDIO_CHANNELS -> currentAudioChannelsLabel()
+            else -> preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
         }
         val selected = when {
             row.preferenceKey != KEY_THEME -> storedValue
@@ -993,6 +1104,7 @@ class MainActivity : Activity() {
         CaptureGateway.State.READY -> getString(R.string.capture_state_session_ready)
         CaptureGateway.State.RECORDING -> getString(R.string.capture_state_recording)
         CaptureGateway.State.PAUSED -> getString(R.string.capture_state_paused)
+        CaptureGateway.State.STOPPED -> getString(R.string.capture_state_stopped)
         CaptureGateway.State.STOPPING -> getString(R.string.capture_state_stopping)
         CaptureGateway.State.ERROR -> captureSnapshot.message
             ?: getString(R.string.capture_state_error)
@@ -1008,6 +1120,7 @@ class MainActivity : Activity() {
         CaptureGateway.State.STARTING,
         CaptureGateway.State.STOPPING,
         -> getString(R.string.capture_action_wait)
+        CaptureGateway.State.STOPPED -> getString(R.string.capture_action_start)
         CaptureGateway.State.ERROR -> if (captureSnapshot.sessionActive) {
             getString(R.string.capture_action_stop)
         } else {
@@ -1447,6 +1560,28 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun currentAudioChannelsKey(): String {
+        val stored = preferences.getString(KEY_AUDIO_CHANNELS, DEFAULT_AUDIO_CHANNELS)
+        val normalized = when (stored) {
+            "mono", "Mono", getString(R.string.channel_mono) -> "mono"
+            "stereo", "Stereo", getString(R.string.channel_stereo) -> "stereo"
+            else -> DEFAULT_AUDIO_CHANNELS
+        }
+        if (stored != normalized) {
+            preferences.edit().putString(KEY_AUDIO_CHANNELS, normalized).apply()
+        }
+        return normalized
+    }
+
+    private fun currentAudioChannelsLabel(): String =
+        getString(
+            if (currentAudioChannelsKey() == "mono") {
+                R.string.channel_mono
+            } else {
+                R.string.channel_stereo
+            },
+        )
+
     private fun captureIsActive(): Boolean = captureSnapshot.state in setOf(
         CaptureGateway.State.STARTING,
         CaptureGateway.State.RECORDING,
@@ -1709,10 +1844,10 @@ class MainActivity : Activity() {
     }
 
     private fun openSetting(row: SettingRow) {
-        val selected = if (row.preferenceKey == KEY_RESOLUTION) {
-            currentResolutionLabel()
-        } else {
-            preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        val selected = when (row.preferenceKey) {
+            KEY_RESOLUTION -> currentResolutionLabel()
+            KEY_AUDIO_CHANNELS -> currentAudioChannelsLabel()
+            else -> preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
         }
         showOptions(
             row.title,
@@ -1737,6 +1872,21 @@ class MainActivity : Activity() {
                 }
                 preferences.edit().putString(KEY_RESOLUTION, resolutionKey).apply()
                 showPage(Page.SETTINGS, animate = false)
+            } else if (row.preferenceKey == KEY_AUDIO_CHANNELS) {
+                val channelsKey = when (choice) {
+                    getString(R.string.channel_mono) -> "mono"
+                    getString(R.string.channel_stereo) -> "stereo"
+                    else -> {
+                        Toast.makeText(
+                            this,
+                            R.string.capture_settings_invalid,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@showOptions
+                    }
+                }
+                preferences.edit().putString(KEY_AUDIO_CHANNELS, channelsKey).apply()
+                showPage(Page.SETTINGS, animate = false)
             } else {
                 preferences.edit().putString(row.preferenceKey, choice).apply()
                 showPage(Page.SETTINGS, animate = false)
@@ -1759,6 +1909,10 @@ class MainActivity : Activity() {
     companion object {
         private const val PREFERENCES_NAME = "smoothrec_next_preferences"
         private const val STATE_PAGE = "current_page"
+        private const val STATE_PENDING_OVERLAY_SETTINGS = "pending_overlay_settings"
+        private const val STATE_PENDING_PERMISSION_RATIONALE = "pending_permission_rationale"
+        private const val STATE_PENDING_PROJECTION_RATIONALE = "pending_projection_rationale"
+        private const val STATE_PENDING_OVERLAY_RATIONALE = "pending_overlay_rationale"
         private const val PAGE_ANIMATION_MS = 220L
         private const val GAMING_MONITOR_REFRESH_MS = 5_000L
         private const val GAMING_MODE_METRIC_REFRESH_MS = 3_000L
@@ -1770,6 +1924,7 @@ class MainActivity : Activity() {
         private const val KEY_FPS = "fps"
         private const val KEY_QUALITY = "quality"
         private const val KEY_AUDIO_SOURCE = "audio_source"
+        private const val KEY_AUDIO_CHANNELS = "audio_channels"
         private const val KEY_MICROPHONE = "microphone_enabled"
         private const val KEY_WATERMARK = "watermark_enabled"
         private const val KEY_THEME = "theme"
@@ -1782,6 +1937,7 @@ class MainActivity : Activity() {
         private const val DEFAULT_FPS = "30 FPS"
         private const val DEFAULT_QUALITY = "Balanced"
         private const val DEFAULT_AUDIO_SOURCE = "Microphone"
+        private const val DEFAULT_AUDIO_CHANNELS = "stereo"
 
         private const val THEME_SYSTEM = "System"
         private const val THEME_LIGHT = "Light"

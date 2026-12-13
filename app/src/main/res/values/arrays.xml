@@ -20,6 +20,10 @@
         <item>Device audio</item>
         <item>Device audio + microphone</item>
     </string-array>
+    <string-array name="audio_channel_options">
+        <item>@string/channel_stereo</item>
+        <item>@string/channel_mono</item>
+    </string-array>
     <string-array name="theme_options">
         <item>System</item>
         <item>Clear Glass</item>

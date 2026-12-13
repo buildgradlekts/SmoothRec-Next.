@@ -99,6 +99,7 @@ internal enum class GlassIcon {
     THEME,
     GAMING,
     RECORD,
+    STOP,
     SPARKLE,
 }
 
@@ -453,6 +454,12 @@ internal class GlassIconView(
                 paint.style = Paint.Style.FILL
                 paint.color = palette.accentSecondary
                 canvas.drawCircle(12f, 12f, 6f, paint)
+            }
+            GlassIcon.STOP -> {
+                paint.style = Paint.Style.FILL
+                paint.color = palette.accentSecondary
+                bounds.set(7f, 7f, 17f, 17f)
+                canvas.drawRoundRect(bounds, 1.5f, 1.5f, paint)
             }
             GlassIcon.SPARKLE -> drawSparkle(canvas, 12f, 12f, 7f)
         }

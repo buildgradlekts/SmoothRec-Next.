@@ -16,6 +16,7 @@ internal data class CaptureSettingsSelection(
     val fps: String,
     val quality: String,
     val audioSource: String,
+    val channels: String,
     val microphoneEnabled: Boolean,
     val watermarkEnabled: Boolean,
     val theme: String,
@@ -79,6 +80,13 @@ internal object CaptureSettingsAdapter {
                 context.getString(R.string.capture_settings_invalid),
             )
         }
+        val channels = when (selection.channels) {
+            "mono" -> ChannelOption.MONO
+            "stereo" -> ChannelOption.STEREO
+            else -> return CaptureSettingsAdaptation.Unsupported(
+                context.getString(R.string.capture_settings_invalid),
+            )
+        }
         val theme = when (selection.theme) {
             "Clear Glass" -> ThemeModeOption.LIGHT
             "Shadow Glass" -> ThemeModeOption.DARK
@@ -92,7 +100,7 @@ internal object CaptureSettingsAdapter {
             resolution = resolution,
             fps = fps,
             audioSource = audioSource,
-            channels = ChannelOption.STEREO,
+            channels = channels,
             watermarkEnabled = selection.watermarkEnabled,
             captureMode = CaptureModeOption.SINGLE_APP,
             themeMode = theme,
