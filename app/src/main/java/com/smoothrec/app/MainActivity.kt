@@ -905,7 +905,8 @@ class MainActivity : Activity() {
     ): FrameLayout =
         FrameLayout(this).apply {
             background = GlassSkin.surface(this@MainActivity, palette, radius, highlighted)
-            this.elevation = (elevation * if (palette.isDark) 1.65f else 1f).dp.toFloat()
+            val shadowElevation = if (palette.isDark) (elevation * 1.65f).toInt() else elevation
+            this.elevation = shadowElevation.dp.toFloat()
             clipToOutline = true
         }
 
