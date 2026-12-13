@@ -35,7 +35,7 @@ internal object CaptureSettingsAdapter {
         val resolution = when (selection.resolution) {
             "720p" -> ResolutionOption.P720
             "1080p" -> ResolutionOption.P1080
-            "1440p", "2160p" -> ResolutionOption.SCREEN
+            "Screen" -> ResolutionOption.SCREEN
             else -> return CaptureSettingsAdaptation.Unsupported(
                 context.getString(R.string.capture_settings_invalid),
             )
@@ -93,11 +93,6 @@ internal object CaptureSettingsAdapter {
             captureMode = CaptureModeOption.SINGLE_APP,
             themeMode = theme,
         )
-        val warning = if (selection.resolution == "1440p" || selection.resolution == "2160p") {
-            context.getString(R.string.capture_resolution_fallback)
-        } else {
-            null
-        }
-        return CaptureSettingsAdaptation.Supported(settings, warning)
+        return CaptureSettingsAdaptation.Supported(settings)
     }
 }

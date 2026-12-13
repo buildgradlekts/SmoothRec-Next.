@@ -47,13 +47,13 @@ internal data class GlassPalette(
     companion object {
         fun light() = GlassPalette(
             isDark = false,
-            backgroundTop = Color.rgb(250, 251, 253),
-            backgroundBottom = Color.rgb(222, 226, 232),
+            backgroundTop = Color.rgb(255, 255, 255),
+            backgroundBottom = Color.rgb(239, 242, 246),
             glowOne = Color.argb(112, 255, 255, 255),
             glowTwo = Color.argb(70, 177, 186, 197),
-            surfaceTop = Color.argb(232, 255, 255, 255),
-            surfaceBottom = Color.argb(194, 242, 244, 247),
-            surfaceBorder = Color.argb(228, 255, 255, 255),
+            surfaceTop = Color.argb(218, 255, 255, 255),
+            surfaceBottom = Color.argb(176, 242, 244, 247),
+            surfaceBorder = Color.argb(236, 255, 255, 255),
             surfaceHighlight = Color.argb(150, 255, 255, 255),
             textPrimary = Color.rgb(24, 26, 30),
             textSecondary = Color.rgb(82, 87, 95),
@@ -66,13 +66,13 @@ internal data class GlassPalette(
 
         fun dark() = GlassPalette(
             isDark = true,
-            backgroundTop = Color.rgb(3, 4, 6),
-            backgroundBottom = Color.rgb(12, 14, 18),
+            backgroundTop = Color.rgb(2, 3, 5),
+            backgroundBottom = Color.rgb(9, 11, 15),
             glowOne = Color.argb(72, 196, 205, 216),
             glowTwo = Color.argb(28, 255, 38, 63),
-            surfaceTop = Color.argb(220, 38, 41, 47),
-            surfaceBottom = Color.argb(198, 14, 16, 20),
-            surfaceBorder = Color.argb(116, 225, 231, 239),
+            surfaceTop = Color.argb(206, 35, 38, 44),
+            surfaceBottom = Color.argb(184, 10, 12, 16),
+            surfaceBorder = Color.argb(144, 225, 231, 239),
             surfaceHighlight = Color.argb(86, 255, 255, 255),
             textPrimary = Color.rgb(246, 247, 249),
             textSecondary = Color.rgb(178, 183, 191),
@@ -195,7 +195,11 @@ internal class LiquidBackdropView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (!reflectionPlayed && !lowResourceMode && !reducedEffects) {
+        if (!reflectionPlayed &&
+            !lowResourceMode &&
+            !reducedEffects &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
+        ) {
             reflectionPlayed = true
             reflectionAnimator = ValueAnimator.ofFloat(-0.25f, 1.25f).apply {
                 duration = 720
@@ -479,18 +483,20 @@ internal class GlassToggleView(
     context: Context,
     private val palette: GlassPalette,
     checked: Boolean,
+    private val animationsEnabled: Boolean = true,
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val track = RectF()
     private var checkedState = checked
     private var progress = if (checked) 1f else 0f
     private var changeListener: ((Boolean) -> Unit)? = null
+    private var toggleAnimator: ValueAnimator? = null
 
     init {
         isClickable = true
         isFocusable = true
         setOnClickListener {
-            setChecked(!checkedState, animate = true)
+            setChecked(!checkedState, animate = animationsEnabled)
             changeListener?.invoke(checkedState)
         }
     }
@@ -502,7 +508,8 @@ internal class GlassToggleView(
     private fun setChecked(value: Boolean, animate: Boolean) {
         checkedState = value
         if (animate) {
-            ValueAnimator.ofFloat(progress, if (value) 1f else 0f).apply {
+            toggleAnimator?.cancel()
+            toggleAnimator = ValueAnimator.ofFloat(progress, if (value) 1f else 0f).apply {
                 duration = 160
                 interpolator = DecelerateInterpolator()
                 addUpdateListener {
@@ -516,6 +523,12 @@ internal class GlassToggleView(
             invalidate()
         }
         sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED)
+    }
+
+    override fun onDetachedFromWindow() {
+        toggleAnimator?.cancel()
+        toggleAnimator = null
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {

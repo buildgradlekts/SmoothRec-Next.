@@ -1,6 +1,7 @@
 package com.smoothrec.app
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
@@ -16,6 +17,10 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -31,12 +36,26 @@ import com.smoothrec.app.integration.CaptureGateway
 import com.smoothrec.app.integration.CaptureSettingsAdapter
 import com.smoothrec.app.integration.CaptureSettingsAdaptation
 import com.smoothrec.app.integration.CaptureSettingsSelection
+import java.util.Locale
 
 class MainActivity : Activity() {
     private enum class Page {
         HOME,
         SETTINGS,
         LIBRARY,
+        GAMING_MONITOR,
+        GAMING_SETTINGS,
+    }
+
+    private enum class GamingMetric {
+        CAPTURE_FPS,
+        ENCODER_FPS,
+        PROCESS_CPU,
+        PROCESS_RAM,
+        DEVICE_TEMPERATURE,
+        THERMAL_STATUS,
+        DROPPED_FRAMES,
+        RECORDING_STATUS,
     }
 
     private fun isGamingModeEnabled(): Boolean =
@@ -50,6 +69,22 @@ class MainActivity : Activity() {
     private var captureSnapshot = CaptureGateway.Snapshot()
     private var captureObserverId: Long? = null
     private var pendingProjectionAfterOverlaySettings = false
+    private var activityStarted = false
+    private var systemThermalStatus: Int? = null
+    private var lastGamingMetricsUpdateMs = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val gamingMetricValues = mutableMapOf<GamingMetric, TextView>()
+    private val gamingModeStatusLabels = mutableListOf<TextView>()
+    private val gamingEffectiveStateLabels = mutableListOf<TextView>()
+    private val gamingEffectLabels = mutableListOf<TextView>()
+    private val gamingMonitorRefresh = object : Runnable {
+        override fun run() {
+            if (!activityStarted || page != Page.GAMING_MONITOR) return
+            systemThermalStatus = readSystemThermalStatus()
+            updateGamingMetrics()
+            mainHandler.postDelayed(this, GAMING_MONITOR_REFRESH_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,7 +96,7 @@ class MainActivity : Activity() {
 
         val root = FrameLayout(this)
         backdrop = LiquidBackdropView(this, palette)
-        backdrop.setReducedEffects(isGamingModeEnabled())
+        applyVisualEffects()
         root.addView(
             backdrop,
             FrameLayout.LayoutParams(
@@ -119,10 +154,14 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        activityStarted = true
         captureObserverId = CaptureGateway.observe(::onCaptureSnapshot)
+        startGamingMonitorRefresh()
     }
 
     override fun onStop() {
+        activityStarted = false
+        mainHandler.removeCallbacks(gamingMonitorRefresh)
         captureObserverId?.let(CaptureGateway::removeObserver)
         captureObserverId = null
         super.onStop()
@@ -193,13 +232,17 @@ class MainActivity : Activity() {
     private fun onCaptureSnapshot(snapshot: CaptureGateway.Snapshot) {
         val stateChanged = captureSnapshot.state != snapshot.state
         captureSnapshot = snapshot
+        applyVisualEffects()
+        refreshGamingModeStatus()
         if (stateChanged && ::pageHost.isInitialized) {
             showPage(page, animate = false)
+        } else if (page == Page.GAMING_MONITOR) {
+            updateGamingMetrics()
         }
     }
 
     private fun currentCaptureSettings() = CaptureSettingsSelection(
-        resolution = preferences.getString(KEY_RESOLUTION, DEFAULT_RESOLUTION).orEmpty(),
+        resolution = currentResolutionSelection(),
         fps = preferences.getString(KEY_FPS, DEFAULT_FPS).orEmpty(),
         quality = preferences.getString(KEY_QUALITY, DEFAULT_QUALITY).orEmpty(),
         audioSource = preferences.getString(KEY_AUDIO_SOURCE, DEFAULT_AUDIO_SOURCE).orEmpty(),
@@ -358,15 +401,25 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (page == Page.HOME) {
-            super.onBackPressed()
-        } else {
-            showPage(Page.HOME, animate = true)
+        when (page) {
+            Page.HOME -> super.onBackPressed()
+            Page.GAMING_SETTINGS -> showPage(Page.GAMING_MONITOR, animate = true)
+            Page.GAMING_MONITOR,
+            Page.SETTINGS,
+            Page.LIBRARY,
+            -> showPage(Page.HOME, animate = true)
         }
     }
 
     private fun showPage(target: Page, animate: Boolean) {
         page = target
+        if (target == Page.GAMING_MONITOR) lastGamingMetricsUpdateMs = 0L
+        mainHandler.removeCallbacks(gamingMonitorRefresh)
+        if (target == Page.GAMING_MONITOR) startGamingMonitorRefresh()
+        gamingMetricValues.clear()
+        gamingModeStatusLabels.clear()
+        gamingEffectiveStateLabels.clear()
+        gamingEffectLabels.clear()
         val scrollView = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
@@ -392,6 +445,8 @@ class MainActivity : Activity() {
             Page.HOME -> buildHome(content)
             Page.SETTINGS -> buildSettings(content)
             Page.LIBRARY -> buildLibrary(content)
+            Page.GAMING_MONITOR -> buildGamingMonitor(content)
+            Page.GAMING_SETTINGS -> buildGamingSettings(content)
         }
 
         val oldPages = (0 until pageHost.childCount).map(pageHost::getChildAt)
@@ -403,7 +458,7 @@ class MainActivity : Activity() {
             ),
         )
 
-        if (animate && !isGamingModeEnabled()) {
+        if (animate && animationsAllowed()) {
             scrollView.alpha = 0f
             scrollView.translationX = 12.dp.toFloat()
             scrollView.animate()
@@ -452,11 +507,15 @@ class MainActivity : Activity() {
             Page.HOME -> getString(R.string.app_name)
             Page.SETTINGS -> getString(R.string.settings_title)
             Page.LIBRARY -> getString(R.string.library_title)
+            Page.GAMING_MONITOR -> getString(R.string.gaming_monitor_title)
+            Page.GAMING_SETTINGS -> getString(R.string.gaming_settings_title)
         }
         val subtitle = when (target) {
             Page.HOME -> getString(R.string.brand_subtitle)
             Page.SETTINGS -> getString(R.string.settings_subtitle)
             Page.LIBRARY -> getString(R.string.library_subtitle)
+            Page.GAMING_MONITOR -> getString(R.string.gaming_monitor_subtitle)
+            Page.GAMING_SETTINGS -> getString(R.string.gaming_settings_subtitle)
         }
         titleBlock.addView(label(title, 18f, palette.textPrimary, bold = true))
         titleBlock.addView(space(2))
@@ -467,13 +526,18 @@ class MainActivity : Activity() {
         )
 
         val isHome = target == Page.HOME
+        val backTarget = when (target) {
+            Page.GAMING_SETTINGS -> Page.GAMING_MONITOR
+            Page.HOME -> Page.HOME
+            else -> Page.HOME
+        }
         val action = iconButton(
             icon = if (isHome) GlassIcon.SETTINGS else GlassIcon.BACK,
             description = getString(
-                if (isHome) R.string.open_settings else R.string.back_to_home,
+                if (isHome) R.string.open_settings else R.string.back_to_previous,
             ),
         ) {
-            showPage(if (isHome) Page.SETTINGS else Page.HOME, animate = true)
+            showPage(if (isHome) Page.SETTINGS else backTarget, animate = true)
         }
         header.addView(action, LinearLayout.LayoutParams(48.dp, 48.dp))
         return header
@@ -571,7 +635,7 @@ class MainActivity : Activity() {
                 getString(R.string.capture_metric_unavailable)
             }
         } else {
-            preferences.getString(KEY_RESOLUTION, DEFAULT_RESOLUTION).orEmpty()
+            currentResolutionSelection()
         }
         val actualFps = if (telemetry != null) {
             if (telemetry.effectiveFps > 0) {
@@ -760,7 +824,11 @@ class MainActivity : Activity() {
     }
 
     private fun settingOption(row: SettingRow): View {
-        val storedValue = preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        val storedValue = if (row.preferenceKey == KEY_RESOLUTION) {
+            currentResolutionSelection()
+        } else {
+            preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        }
         val selected = when {
             row.preferenceKey != KEY_THEME -> storedValue
             storedValue == THEME_LIGHT -> THEME_CLEAR
@@ -830,6 +898,7 @@ class MainActivity : Activity() {
             context = this,
             palette = palette,
             checked = preferences.getBoolean(preferenceKey, defaultValue),
+            animationsEnabled = animationsAllowed(),
         ).apply {
             contentDescription = getString(R.string.toggle_setting, title)
             setOnCheckedChangeListener { checked ->
@@ -995,6 +1064,164 @@ class MainActivity : Activity() {
     }
 
     private fun gamingModePanel(): View {
+        val enabled = isGamingModeEnabled()
+        return actionPanel(
+            GlassIcon.GAMING,
+            getString(R.string.gaming_monitor_title),
+            getString(
+                if (enabled) R.string.gaming_mode_active else R.string.gaming_mode_inactive,
+            ),
+        ) {
+            showPage(Page.GAMING_MONITOR, animate = true)
+        }
+    }
+
+    private fun buildGamingMonitor(parent: LinearLayout) {
+        systemThermalStatus = readSystemThermalStatus()
+        parent.addView(
+            infoPanel(
+                GlassIcon.GAMING,
+                getString(R.string.gaming_monitor_title),
+                getString(R.string.gaming_monitor_description),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(20))
+        parent.addView(sectionKicker(getString(R.string.gaming_performance_section)))
+        parent.addView(space(10))
+
+        addGamingMetricRow(
+            parent,
+            GamingMetric.CAPTURE_FPS,
+            getString(R.string.gaming_capture_fps),
+            GlassIcon.FPS,
+            GamingMetric.ENCODER_FPS,
+            getString(R.string.gaming_encoder_fps),
+            GlassIcon.RECORD,
+        )
+        parent.addView(space(10))
+        addGamingMetricRow(
+            parent,
+            GamingMetric.PROCESS_CPU,
+            getString(R.string.gaming_process_cpu),
+            GlassIcon.QUALITY,
+            GamingMetric.PROCESS_RAM,
+            getString(R.string.gaming_process_ram),
+            GlassIcon.LIBRARY,
+        )
+        parent.addView(space(10))
+        addGamingMetricRow(
+            parent,
+            GamingMetric.DEVICE_TEMPERATURE,
+            getString(R.string.gaming_device_temperature),
+            GlassIcon.SPARKLE,
+            GamingMetric.THERMAL_STATUS,
+            getString(R.string.gaming_thermal_status),
+            GlassIcon.GAMING,
+        )
+        parent.addView(space(10))
+        addGamingMetricRow(
+            parent,
+            GamingMetric.DROPPED_FRAMES,
+            getString(R.string.gaming_dropped_frames),
+            GlassIcon.FPS,
+            GamingMetric.RECORDING_STATUS,
+            getString(R.string.gaming_recording_status),
+            GlassIcon.RECORD,
+        )
+        parent.addView(space(8))
+        parent.addView(
+            label(
+                getString(R.string.gaming_temperature_note),
+                11f,
+                palette.textSecondary,
+            ),
+        )
+        parent.addView(space(5))
+        parent.addView(
+            label(
+                getString(R.string.gaming_capture_fps_note),
+                11f,
+                palette.textSecondary,
+            ),
+        )
+        parent.addView(space(5))
+        parent.addView(
+            label(
+                getString(R.string.gaming_frames_note),
+                11f,
+                palette.textSecondary,
+            ),
+        )
+        parent.addView(space(20))
+        parent.addView(gamingModeControl(), matchWidth())
+        parent.addView(space(12))
+        parent.addView(
+            actionPanel(
+                GlassIcon.SETTINGS,
+                getString(R.string.gaming_configuration_action),
+                getString(R.string.gaming_settings_subtitle),
+            ) {
+                showPage(Page.GAMING_SETTINGS, animate = true)
+            },
+            matchWidth(),
+        )
+        updateGamingMetrics(force = true)
+        refreshGamingModeStatus()
+    }
+
+    private fun addGamingMetricRow(
+        parent: LinearLayout,
+        firstMetric: GamingMetric,
+        firstTitle: String,
+        firstIcon: GlassIcon,
+        secondMetric: GamingMetric,
+        secondTitle: String,
+        secondIcon: GlassIcon,
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        row.addView(
+            gamingMetricPanel(firstMetric, firstTitle, firstIcon),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 5.dp
+            },
+        )
+        row.addView(
+            gamingMetricPanel(secondMetric, secondTitle, secondIcon),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = 5.dp
+            },
+        )
+        parent.addView(row, matchWidth())
+    }
+
+    private fun gamingMetricPanel(metric: GamingMetric, title: String, icon: GlassIcon): View {
+        val panel = glassPanel(radius = 20, elevation = 4)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(13.dp, 13.dp, 13.dp, 13.dp)
+        }
+        content.addView(iconBox(icon, 32), LinearLayout.LayoutParams(32.dp, 32.dp))
+        content.addView(space(10))
+        content.addView(label(title.uppercase(), 9f, palette.textSecondary, bold = true))
+        content.addView(space(4))
+        val value = label(
+            getString(R.string.capture_metric_unavailable),
+            if (metric == GamingMetric.RECORDING_STATUS) 14f else 20f,
+            palette.textPrimary,
+            bold = true,
+        ).apply {
+            maxLines = 2
+        }
+        content.addView(value)
+        panel.addView(content)
+        gamingMetricValues[metric] = value
+        return panel
+    }
+
+    private fun gamingModeControl(): View {
         val panel = glassPanel(radius = 22, elevation = 7, highlighted = true)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1009,59 +1236,223 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(12.dp, 0, 8.dp, 0)
         }
-        text.addView(label(getString(R.string.gaming_mode_title), 15f, palette.textPrimary, bold = true))
+        text.addView(
+            label(getString(R.string.gaming_mode_title), 15f, palette.textPrimary, bold = true),
+        )
         text.addView(space(4))
         text.addView(label(getString(R.string.gaming_mode_subtitle), 12f, palette.textSecondary))
         header.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
 
         val enabled = isGamingModeEnabled()
-        val toggle = GlassToggleView(this, palette, enabled).apply {
-            contentDescription = getString(R.string.toggle_setting, getString(R.string.gaming_mode_title))
+        val toggle = GlassToggleView(this, palette, enabled, animationsAllowed()).apply {
+            contentDescription = getString(
+                R.string.toggle_setting,
+                getString(R.string.gaming_mode_title),
+            )
         }
         header.addView(toggle, LinearLayout.LayoutParams(48.dp, 30.dp))
         content.addView(header)
         content.addView(space(13))
-
-        val statusRow = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            orientation = LinearLayout.HORIZONTAL
-            background = GlassSkin.surface(this@MainActivity, palette, 14)
-            setPadding(10.dp, 8.dp, 12.dp, 8.dp)
-        }
-        val statusDot = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(if (enabled) palette.accentSecondary else palette.textSecondary)
-            }
-        }
-        statusRow.addView(statusDot, LinearLayout.LayoutParams(8.dp, 8.dp))
-        val statusLabel = label(
-            getString(if (enabled) R.string.gaming_mode_active else R.string.gaming_mode_inactive),
-            12f,
-            if (enabled) palette.accentSecondary else palette.textSecondary,
-            bold = true,
-        ).apply {
-            setPadding(9.dp, 0, 0, 0)
-        }
-        statusRow.addView(statusLabel)
-        content.addView(statusRow)
-        content.addView(space(10))
+        val status = label("", 12f, palette.textSecondary, bold = true)
+        gamingModeStatusLabels.add(status)
+        content.addView(status)
+        content.addView(space(5))
+        val effectiveState = label("", 12f, palette.textSecondary, bold = true)
+        gamingEffectiveStateLabels.add(effectiveState)
+        content.addView(effectiveState)
+        content.addView(space(5))
+        content.addView(
+            label(getString(R.string.gaming_effective_note), 11f, palette.textSecondary),
+        )
+        content.addView(space(8))
         content.addView(label(getString(R.string.gaming_mode_scope), 11f, palette.textSecondary))
         panel.addView(content)
 
         toggle.setOnCheckedChangeListener { checked ->
             preferences.edit().putBoolean(KEY_GAMING_MODE, checked).apply()
-            backdrop.setReducedEffects(checked)
-            statusDot.background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(if (checked) palette.accentSecondary else palette.textSecondary)
-            }
-            statusLabel.text = getString(
-                if (checked) R.string.gaming_mode_active else R.string.gaming_mode_inactive,
-            )
-            statusLabel.setTextColor(if (checked) palette.accentSecondary else palette.textSecondary)
+            applyVisualEffects()
+            refreshGamingModeStatus()
         }
         return panel
+    }
+
+    private fun buildGamingSettings(parent: LinearLayout) {
+        parent.addView(
+            infoPanel(
+                GlassIcon.SETTINGS,
+                getString(R.string.gaming_settings_title),
+                getString(R.string.gaming_mode_scope),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(18))
+        parent.addView(gamingModeControl(), matchWidth())
+        parent.addView(space(20))
+        parent.addView(sectionKicker(getString(R.string.gaming_effects_section)))
+        parent.addView(space(10))
+        addGamingEffectRow(parent, R.string.gaming_effects_animations)
+        addGamingEffectRow(parent, R.string.gaming_effects_blur)
+        addGamingEffectRow(parent, R.string.gaming_effects_reflections)
+        addGamingEffectRow(parent, R.string.gaming_effects_updates)
+        parent.addView(space(12))
+        parent.addView(
+            label(getString(R.string.gaming_mode_scope), 12f, palette.textSecondary),
+        )
+        refreshGamingModeStatus()
+    }
+
+    private fun addGamingEffectRow(parent: LinearLayout, titleRes: Int) {
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            background = GlassSkin.surface(this@MainActivity, palette, 16)
+            setPadding(14.dp, 12.dp, 14.dp, 12.dp)
+        }
+        row.addView(
+            label(getString(titleRes), 13f, palette.textPrimary),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        val state = label("", 12f, palette.accentSecondary, bold = true)
+        gamingEffectLabels.add(state)
+        row.addView(state)
+        parent.addView(row, matchWidth())
+        parent.addView(space(7))
+    }
+
+    private fun updateGamingMetrics(force: Boolean = false) {
+        if (page != Page.GAMING_MONITOR) return
+        val now = SystemClock.elapsedRealtime()
+        val minimumInterval = if (isGamingModeEnabled()) {
+            GAMING_MODE_METRIC_REFRESH_MS
+        } else {
+            STANDARD_METRIC_REFRESH_MS
+        }
+        if (!force && now - lastGamingMetricsUpdateMs < minimumInterval) return
+        lastGamingMetricsUpdateMs = now
+
+        val unavailable = getString(R.string.capture_metric_unavailable)
+        val telemetry = captureSnapshot.telemetry.takeIf {
+            captureSnapshot.state == CaptureGateway.State.RECORDING ||
+                captureSnapshot.state == CaptureGateway.State.PAUSED
+        }
+        val captureFps = telemetry?.captureFps?.takeIf { it > 0 }
+        val encoderFps = telemetry?.effectiveFps?.takeIf { it > 0 }
+        val cpu = telemetry?.processCpuPercentOneCore?.takeIf { it >= 0.0 }
+        val ram = telemetry?.processPssKb?.takeIf { it >= 0L }
+        val thermal = systemThermalStatus?.takeIf { it >= 0 }
+            ?: telemetry?.thermalStatus?.takeIf { it >= 0 }
+        val discardedFrames = telemetry?.takeIf {
+            it.captureFps > 0 ||
+                it.droppedFrames > 0L ||
+                it.captureBacklogMax > 0 ||
+                it.frameAgeMaxMs > 0
+        }?.droppedFrames
+
+        gamingMetricValues[GamingMetric.CAPTURE_FPS]?.text =
+            captureFps?.let { getString(R.string.metric_fps_value, it) } ?: unavailable
+        gamingMetricValues[GamingMetric.ENCODER_FPS]?.text =
+            encoderFps?.let { getString(R.string.metric_fps_value, it) } ?: unavailable
+        gamingMetricValues[GamingMetric.PROCESS_CPU]?.text =
+            cpu?.let { String.format(Locale.getDefault(), "%.1f%%", it) } ?: unavailable
+        gamingMetricValues[GamingMetric.PROCESS_RAM]?.text =
+            ram?.let { String.format(Locale.getDefault(), "%.1f MB", it / 1024.0) } ?: unavailable
+        gamingMetricValues[GamingMetric.DEVICE_TEMPERATURE]?.text = unavailable
+        gamingMetricValues[GamingMetric.THERMAL_STATUS]?.text =
+            thermal?.let(::thermalStatusLabel) ?: unavailable
+        gamingMetricValues[GamingMetric.DROPPED_FRAMES]?.text =
+            discardedFrames?.toString() ?: unavailable
+        gamingMetricValues[GamingMetric.RECORDING_STATUS]?.text = captureStateLabel()
+    }
+
+    private fun thermalStatusLabel(status: Int): String {
+        val labelRes = when (status) {
+            0 -> R.string.gaming_thermal_normal
+            1 -> R.string.gaming_thermal_light
+            2 -> R.string.gaming_thermal_moderate
+            3 -> R.string.gaming_thermal_severe
+            4 -> R.string.gaming_thermal_critical
+            5 -> R.string.gaming_thermal_shutdown
+            6 -> R.string.gaming_thermal_emergency
+            else -> return getString(R.string.capture_metric_unavailable)
+        }
+        return getString(labelRes)
+    }
+
+    private fun readSystemThermalStatus(): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return getSystemService(PowerManager::class.java)?.currentThermalStatus
+    }
+
+    private fun startGamingMonitorRefresh() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            !activityStarted ||
+            page != Page.GAMING_MONITOR
+        ) {
+            return
+        }
+        mainHandler.removeCallbacks(gamingMonitorRefresh)
+        mainHandler.post(gamingMonitorRefresh)
+    }
+
+    private fun refreshGamingModeStatus() {
+        if (!::preferences.isInitialized) return
+        val enabled = isGamingModeEnabled()
+        val modeState = getString(
+            if (enabled) R.string.gaming_mode_active else R.string.gaming_mode_inactive,
+        )
+        gamingModeStatusLabels.forEach {
+            it.text = modeState
+            it.setTextColor(if (enabled) palette.accentSecondary else palette.textSecondary)
+        }
+        val effectsReduced = shouldReduceVisualEffects()
+        val effectState = getString(
+            if (effectsReduced) R.string.gaming_effects_reduced else R.string.gaming_effects_standard,
+        )
+        val effectiveState = getString(R.string.gaming_effective_state, effectState)
+        gamingEffectiveStateLabels.forEach {
+            it.text = effectiveState
+            it.setTextColor(if (effectsReduced) palette.accentSecondary else palette.textSecondary)
+        }
+        gamingEffectLabels.forEach {
+            it.text = effectState
+            it.setTextColor(if (effectsReduced) palette.accentSecondary else palette.textSecondary)
+        }
+    }
+
+    private fun currentResolutionSelection(): String {
+        val stored = preferences.getString(KEY_RESOLUTION, DEFAULT_RESOLUTION)
+        val normalized = when (stored) {
+            "1080p" -> "1080p"
+            "720p" -> "720p"
+            "Screen" -> "Screen"
+            "1440p", "2160p", "original" -> "Screen"
+            else -> DEFAULT_RESOLUTION
+        }
+        if (stored != normalized) {
+            preferences.edit().putString(KEY_RESOLUTION, normalized).apply()
+        }
+        return normalized
+    }
+
+    private fun captureIsActive(): Boolean = captureSnapshot.state in setOf(
+        CaptureGateway.State.STARTING,
+        CaptureGateway.State.RECORDING,
+        CaptureGateway.State.PAUSED,
+        CaptureGateway.State.STOPPING,
+    )
+
+    private fun shouldReduceVisualEffects(): Boolean =
+        isGamingModeEnabled() || captureIsActive()
+
+    private fun applyVisualEffects() {
+        if (::backdrop.isInitialized) {
+            backdrop.setReducedEffects(shouldReduceVisualEffects())
+        }
+    }
+
+    private fun animationsAllowed(): Boolean =
+        !shouldReduceVisualEffects() &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
     }
 
     private fun actionPanel(icon: GlassIcon, title: String, subtitle: String, action: () -> Unit): View {
@@ -1169,14 +1560,16 @@ class MainActivity : Activity() {
             minOf(resources.displayMetrics.widthPixels - 40.dp, 440.dp),
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
-        panel.alpha = 0f
-        panel.translationY = 10.dp.toFloat()
-        panel.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(180)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
+        if (animationsAllowed()) {
+            panel.alpha = 0f
+            panel.translationY = 10.dp.toFloat()
+            panel.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(180)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
     }
 
     private fun iconButton(icon: GlassIcon, description: String, action: () -> Unit): View {
@@ -1276,6 +1669,7 @@ class MainActivity : Activity() {
 
     private fun addTouchFeedback(view: View) {
         view.setOnTouchListener { touched, event ->
+            if (!animationsAllowed()) return@setOnTouchListener false
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> touched.animate()
                     .scaleX(0.975f)
@@ -1303,7 +1697,11 @@ class MainActivity : Activity() {
     }
 
     private fun openSetting(row: SettingRow) {
-        val selected = preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        val selected = if (row.preferenceKey == KEY_RESOLUTION) {
+            currentResolutionSelection()
+        } else {
+            preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        }
         showOptions(
             row.title,
             selected,
@@ -1334,6 +1732,9 @@ class MainActivity : Activity() {
         private const val PREFERENCES_NAME = "smoothrec_next_preferences"
         private const val STATE_PAGE = "current_page"
         private const val PAGE_ANIMATION_MS = 220L
+        private const val GAMING_MONITOR_REFRESH_MS = 5_000L
+        private const val GAMING_MODE_METRIC_REFRESH_MS = 3_000L
+        private const val STANDARD_METRIC_REFRESH_MS = 1_000L
         private const val REQUEST_CAPTURE_PERMISSIONS = 2401
         private const val REQUEST_SCREEN_CAPTURE = 2402
 
