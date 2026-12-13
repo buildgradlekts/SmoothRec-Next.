@@ -37,12 +37,12 @@ jobs:
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Prepare Gradle debug key directory
-        run: mkdir -p "$HOME/.android"
+        run: mkdir -p "$HOME/.config/.android"
 
       - name: Restore stable Gradle debug signing key
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
+          path: ~/.config/.android/debug.keystore
           key: smoothrec-gradle-debug-keystore-v1
 
       - name: Verify Gradle Wrapper
@@ -57,7 +57,7 @@ jobs:
       - name: Inspect Debug signing configuration
         run: |
           ./gradlew :app:signingReport
-          find "$HOME/.android" "$ANDROID_HOME" -type f -name debug.keystore -print 2>/dev/null || true
+          test -s "$HOME/.config/.android/debug.keystore"
 
       - name: Verify Debug APK
         run: |
