@@ -1,55 +1,957 @@
 package com.smoothrec.app
 
 import android.app.Activity
+import android.app.Dialog
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
+    private enum class Page {
+        HOME,
+        SETTINGS,
+        LIBRARY,
+    }
+
+    private lateinit var preferences: SharedPreferences
+    private lateinit var pageHost: FrameLayout
+    private lateinit var backdrop: LiquidBackdropView
+    private var page = Page.HOME
+    private var palette = GlassPalette.light()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        preferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+        palette = currentPalette()
+        applySystemBars()
 
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(32.dp, 32.dp, 32.dp, 32.dp)
-            setBackgroundColor(color(R.color.screen_background))
+        val root = FrameLayout(this)
+        backdrop = LiquidBackdropView(this, palette)
+        root.addView(
+            backdrop,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        pageHost = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            setOnApplyWindowInsetsListener { view, insets ->
+                val insetPadding = if (
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+                ) {
+                    val systemBars = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars() or
+                            android.view.WindowInsets.Type.displayCutout(),
+                    )
+                    intArrayOf(
+                        systemBars.left,
+                        systemBars.top,
+                        systemBars.right,
+                        systemBars.bottom,
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    intArrayOf(
+                        insets.systemWindowInsetLeft,
+                        insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight,
+                        insets.systemWindowInsetBottom,
+                    )
+                }
+                view.setPadding(insetPadding[0], insetPadding[1], insetPadding[2], insetPadding[3])
+                insets
+            }
+        }
+        root.addView(
+            pageHost,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        setContentView(root)
+        root.requestApplyInsets()
+
+        page = savedInstanceState
+            ?.getString(STATE_PAGE)
+            ?.let { runCatching { Page.valueOf(it) }.getOrNull() }
+            ?: Page.HOME
+        showPage(page, animate = false)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_PAGE, page.name)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun currentPalette(): GlassPalette {
+        val dark = when (preferences.getString(KEY_THEME, THEME_SYSTEM)) {
+            THEME_LIGHT -> false
+            THEME_DARK -> true
+            else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        return if (dark) GlassPalette.dark() else GlassPalette.light()
+    }
+
+    private fun applySystemBars() {
+        palette = currentPalette()
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
         }
 
-        content.addView(
-            TextView(this).apply {
-                text = getString(R.string.welcome_title)
-                textSize = 28f
-                setTextColor(color(R.color.text_primary))
-                gravity = Gravity.CENTER
-            },
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-
-        content.addView(
-            TextView(this).apply {
-                text = getString(R.string.welcome_message)
-                textSize = 16f
-                setTextColor(color(R.color.text_secondary))
-                gravity = Gravity.CENTER
-                setPadding(0, 12.dp, 0, 0)
-            },
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-
-        setContentView(content)
+        var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        if (!palette.isDark) {
+            flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+        }
+        window.decorView.systemUiVisibility = flags
     }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (page == Page.HOME) {
+            super.onBackPressed()
+        } else {
+            showPage(Page.HOME, animate = true)
+        }
+    }
+
+    private fun showPage(target: Page, animate: Boolean) {
+        page = target
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22.dp, 20.dp, 22.dp, 28.dp)
+        }
+        scrollView.addView(
+            content,
+            ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        content.addView(buildHeader(target))
+        content.addView(space(24))
+
+        when (target) {
+            Page.HOME -> buildHome(content)
+            Page.SETTINGS -> buildSettings(content)
+            Page.LIBRARY -> buildLibrary(content)
+        }
+
+        val oldPages = (0 until pageHost.childCount).map(pageHost::getChildAt)
+        pageHost.addView(
+            scrollView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        if (animate) {
+            scrollView.alpha = 0f
+            scrollView.translationX = 12.dp.toFloat()
+            scrollView.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(PAGE_ANIMATION_MS)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+            oldPages.forEach { oldPage ->
+                oldPage.animate()
+                    .alpha(0f)
+                    .translationX((-10).dp.toFloat())
+                    .setDuration(PAGE_ANIMATION_MS / 2)
+                    .withEndAction {
+                        if (oldPage.parent === pageHost) pageHost.removeView(oldPage)
+                    }
+                    .start()
+            }
+        } else {
+            oldPages.forEach(pageHost::removeView)
+        }
+    }
+
+    private fun buildHeader(target: Page): View {
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val brand = FrameLayout(this).apply {
+            background = GlassSkin.surface(this@MainActivity, palette, 17)
+            elevation = 5.dp.toFloat()
+            contentDescription = getString(R.string.brand_mark_description)
+        }
+        brand.addView(
+            GlassIconView(this, GlassIcon.BRAND, palette),
+            FrameLayout.LayoutParams(26.dp, 26.dp, Gravity.CENTER),
+        )
+        header.addView(brand, LinearLayout.LayoutParams(50.dp, 50.dp))
+
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(14.dp, 0, 0, 0)
+        }
+        val title = when (target) {
+            Page.HOME -> getString(R.string.app_name)
+            Page.SETTINGS -> getString(R.string.settings_title)
+            Page.LIBRARY -> getString(R.string.library_title)
+        }
+        val subtitle = when (target) {
+            Page.HOME -> getString(R.string.brand_subtitle)
+            Page.SETTINGS -> getString(R.string.settings_subtitle)
+            Page.LIBRARY -> getString(R.string.library_subtitle)
+        }
+        titleBlock.addView(label(title, 18f, palette.textPrimary, bold = true))
+        titleBlock.addView(space(2))
+        titleBlock.addView(label(subtitle, 12f, palette.textSecondary))
+        header.addView(
+            titleBlock,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+
+        val isHome = target == Page.HOME
+        val action = iconButton(
+            icon = if (isHome) GlassIcon.SETTINGS else GlassIcon.BACK,
+            description = getString(
+                if (isHome) R.string.open_settings else R.string.back_to_home,
+            ),
+        ) {
+            showPage(if (isHome) Page.SETTINGS else Page.HOME, animate = true)
+        }
+        header.addView(action, LinearLayout.LayoutParams(48.dp, 48.dp))
+        return header
+    }
+
+    private fun buildHome(parent: LinearLayout) {
+        parent.addView(statusBadge())
+        parent.addView(space(20))
+        parent.addView(label(getString(R.string.home_headline), 28f, palette.textPrimary, bold = true))
+        parent.addView(space(7))
+        parent.addView(
+            label(
+                getString(R.string.home_description),
+                15f,
+                palette.textSecondary,
+            ),
+        )
+        parent.addView(space(20))
+
+        val hero = glassPanel(radius = 30, elevation = 10)
+        val heroContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(20.dp, 22.dp, 20.dp, 22.dp)
+        }
+        heroContent.addView(
+            label(getString(R.string.recording_control_label), 11f, palette.accent, bold = true)
+                .apply { letterSpacing = 0.12f },
+        )
+        heroContent.addView(space(20))
+
+        val recordButton = FrameLayout(this).apply {
+            background = GlassSkin.surface(this@MainActivity, palette, 100, highlighted = true)
+            elevation = 14.dp.toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.record_button_description)
+            setOnClickListener {
+                Toast.makeText(
+                    this@MainActivity,
+                    R.string.recording_not_available,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        val recordCore = FrameLayout(this).apply {
+            background = GlassSkin.circle(palette)
+        }
+        recordCore.addView(
+            GlassIconView(this, GlassIcon.RECORD, palette),
+            FrameLayout.LayoutParams(28.dp, 28.dp, Gravity.CENTER),
+        )
+        recordButton.addView(
+            recordCore,
+            FrameLayout.LayoutParams(68.dp, 68.dp, Gravity.CENTER),
+        )
+        addTouchFeedback(recordButton)
+        heroContent.addView(recordButton, LinearLayout.LayoutParams(156.dp, 156.dp))
+        heroContent.addView(space(16))
+        heroContent.addView(
+            label(getString(R.string.start_recording), 18f, palette.textPrimary, bold = true),
+        )
+        heroContent.addView(space(6))
+        heroContent.addView(
+            label(
+                getString(R.string.recording_engine_note),
+                13f,
+                palette.textSecondary,
+                centered = true,
+            ),
+        )
+        hero.addView(heroContent)
+        parent.addView(hero, matchWidth())
+
+        parent.addView(space(18))
+        parent.addView(sectionKicker(getString(R.string.selected_capture_settings)))
+        parent.addView(space(10))
+
+        val stats = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        stats.addView(
+            metricPanel(
+                GlassIcon.RESOLUTION,
+                getString(R.string.resolution),
+                preferences.getString(KEY_RESOLUTION, DEFAULT_RESOLUTION).orEmpty(),
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 6.dp
+            },
+        )
+        stats.addView(
+            metricPanel(
+                GlassIcon.FPS,
+                getString(R.string.frame_rate),
+                preferences.getString(KEY_FPS, DEFAULT_FPS).orEmpty(),
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = 6.dp
+            },
+        )
+        parent.addView(stats)
+
+        parent.addView(space(12))
+        parent.addView(
+            actionPanel(
+                GlassIcon.LIBRARY,
+                getString(R.string.library_action),
+                getString(R.string.library_action_subtitle),
+            ) {
+                showPage(Page.LIBRARY, animate = true)
+            },
+            matchWidth(),
+        )
+        parent.addView(space(12))
+        parent.addView(
+            actionPanel(
+                GlassIcon.SETTINGS,
+                getString(R.string.settings_action),
+                getString(R.string.settings_action_subtitle),
+            ) {
+                showPage(Page.SETTINGS, animate = true)
+            },
+            matchWidth(),
+        )
+        parent.addView(space(16))
+        parent.addView(
+            label(
+                getString(R.string.preview_disclaimer),
+                12f,
+                palette.textSecondary,
+                centered = true,
+            ),
+        )
+    }
+
+    private fun buildSettings(parent: LinearLayout) {
+        parent.addView(
+            infoPanel(
+                GlassIcon.SPARKLE,
+                getString(R.string.settings_preview_title),
+                getString(R.string.settings_preview_message),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(20))
+
+        addSettingsGroup(
+            parent,
+            getString(R.string.capture_group),
+            listOf(
+                SettingRow(
+                    GlassIcon.RESOLUTION,
+                    getString(R.string.resolution),
+                    getString(R.string.resolution_description),
+                    KEY_RESOLUTION,
+                    R.array.resolution_options,
+                    DEFAULT_RESOLUTION,
+                ),
+                SettingRow(
+                    GlassIcon.FPS,
+                    getString(R.string.frame_rate),
+                    getString(R.string.fps_description),
+                    KEY_FPS,
+                    R.array.fps_options,
+                    DEFAULT_FPS,
+                ),
+                SettingRow(
+                    GlassIcon.QUALITY,
+                    getString(R.string.video_quality),
+                    getString(R.string.quality_description),
+                    KEY_QUALITY,
+                    R.array.quality_options,
+                    DEFAULT_QUALITY,
+                ),
+            ),
+        )
+        parent.addView(space(14))
+
+        addSettingsGroup(
+            parent,
+            getString(R.string.audio_group),
+            listOf(
+                SettingRow(
+                    GlassIcon.AUDIO,
+                    getString(R.string.audio_source),
+                    getString(R.string.audio_source_description),
+                    KEY_AUDIO_SOURCE,
+                    R.array.audio_source_options,
+                    DEFAULT_AUDIO_SOURCE,
+                ),
+            ),
+            addMicrophoneToggle = true,
+        )
+        parent.addView(space(14))
+
+        addSettingsGroup(
+            parent,
+            getString(R.string.appearance_group),
+            listOf(
+                SettingRow(
+                    GlassIcon.THEME,
+                    getString(R.string.theme),
+                    getString(R.string.theme_description),
+                    KEY_THEME,
+                    R.array.theme_options,
+                    THEME_SYSTEM,
+                ),
+            ),
+            addWatermarkToggle = true,
+        )
+    }
+
+    private fun addSettingsGroup(
+        parent: LinearLayout,
+        heading: String,
+        rows: List<SettingRow>,
+        addMicrophoneToggle: Boolean = false,
+        addWatermarkToggle: Boolean = false,
+    ) {
+        val panel = glassPanel(radius = 24, elevation = 5)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(17.dp, 16.dp, 17.dp, 10.dp)
+        }
+        content.addView(sectionKicker(heading))
+        content.addView(space(8))
+
+        rows.forEachIndexed { index, row ->
+            content.addView(settingOption(row))
+            if (index != rows.lastIndex || addMicrophoneToggle || addWatermarkToggle) {
+                content.addView(divider())
+            }
+        }
+
+        if (addMicrophoneToggle) {
+            content.addView(
+                toggleRow(
+                    GlassIcon.MICROPHONE,
+                    getString(R.string.microphone),
+                    getString(R.string.microphone_description),
+                    KEY_MICROPHONE,
+                    defaultValue = true,
+                ),
+            )
+        }
+        if (addWatermarkToggle) {
+            content.addView(
+                toggleRow(
+                    GlassIcon.WATERMARK,
+                    getString(R.string.watermark),
+                    getString(R.string.watermark_description),
+                    KEY_WATERMARK,
+                    defaultValue = false,
+                ),
+            )
+        }
+        panel.addView(content)
+        parent.addView(panel, matchWidth())
+    }
+
+    private fun settingOption(row: SettingRow): View {
+        val selected = preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        val container = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            minimumHeight = 68.dp
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.choose_value, row.title, selected)
+            setOnClickListener { openSetting(row) }
+        }
+        val iconBox = iconBox(row.icon, 38)
+        container.addView(iconBox, LinearLayout.LayoutParams(38.dp, 38.dp))
+
+        val textBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp, 10.dp, 8.dp, 10.dp)
+        }
+        textBlock.addView(label(row.title, 14f, palette.textPrimary, bold = true))
+        textBlock.addView(space(3))
+        textBlock.addView(label(row.description, 11f, palette.textSecondary))
+        container.addView(
+            textBlock,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        container.addView(valueChip(selected))
+        container.addView(
+            label("›", 24f, palette.textSecondary).apply {
+                gravity = Gravity.CENTER
+                setPadding(8.dp, 0, 0, 0)
+            },
+        )
+        addTouchFeedback(container)
+        return container
+    }
+
+    private fun toggleRow(
+        icon: GlassIcon,
+        title: String,
+        description: String,
+        preferenceKey: String,
+        defaultValue: Boolean,
+    ): View {
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            minimumHeight = 68.dp
+        }
+        row.addView(iconBox(icon, 38), LinearLayout.LayoutParams(38.dp, 38.dp))
+        val textBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp, 10.dp, 8.dp, 10.dp)
+        }
+        textBlock.addView(label(title, 14f, palette.textPrimary, bold = true))
+        textBlock.addView(space(3))
+        textBlock.addView(label(description, 11f, palette.textSecondary))
+        row.addView(
+            textBlock,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+
+        val toggle = GlassToggleView(
+            context = this,
+            palette = palette,
+            checked = preferences.getBoolean(preferenceKey, defaultValue),
+        ).apply {
+            contentDescription = getString(R.string.toggle_setting, title)
+            setOnCheckedChangeListener { checked ->
+                preferences.edit().putBoolean(preferenceKey, checked).apply()
+            }
+        }
+        row.addView(toggle, LinearLayout.LayoutParams(48.dp, 30.dp))
+        return row
+    }
+
+    private fun buildLibrary(parent: LinearLayout) {
+        val panel = glassPanel(radius = 28, elevation = 8)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(22.dp, 34.dp, 22.dp, 34.dp)
+        }
+        val icon = FrameLayout(this).apply {
+            background = GlassSkin.surface(this@MainActivity, palette, 24, highlighted = true)
+            elevation = 8.dp.toFloat()
+        }
+        icon.addView(
+            GlassIconView(this, GlassIcon.LIBRARY, palette),
+            FrameLayout.LayoutParams(34.dp, 34.dp, Gravity.CENTER),
+        )
+        content.addView(icon, LinearLayout.LayoutParams(76.dp, 76.dp))
+        content.addView(space(22))
+        content.addView(
+            label(getString(R.string.library_empty_title), 20f, palette.textPrimary, bold = true)
+                .apply { gravity = Gravity.CENTER },
+        )
+        content.addView(space(8))
+        content.addView(
+            label(
+                getString(R.string.library_empty_message),
+                14f,
+                palette.textSecondary,
+                centered = true,
+            ),
+        )
+        panel.addView(content)
+        parent.addView(panel, matchWidth())
+        parent.addView(space(18))
+        parent.addView(
+            label(
+                getString(R.string.library_preview_note),
+                12f,
+                palette.textSecondary,
+                centered = true,
+            ),
+        )
+    }
+
+    private fun statusBadge(): View {
+        val badge = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            background = GlassSkin.surface(this@MainActivity, palette, 30)
+            setPadding(13.dp, 9.dp, 15.dp, 9.dp)
+            elevation = 3.dp.toFloat()
+        }
+        val dot = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(palette.warning)
+            }
+        }
+        badge.addView(dot, LinearLayout.LayoutParams(8.dp, 8.dp))
+        badge.addView(
+            label(getString(R.string.capture_unavailable), 12f, palette.textSecondary, bold = true)
+                .apply { setPadding(9.dp, 0, 0, 0) },
+        )
+        return badge
+    }
+
+    private fun metricPanel(icon: GlassIcon, title: String, value: String): View {
+        val panel = glassPanel(radius = 20, elevation = 4)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14.dp, 14.dp, 14.dp, 14.dp)
+        }
+        content.addView(iconBox(icon, 34), LinearLayout.LayoutParams(34.dp, 34.dp))
+        content.addView(space(12))
+        content.addView(label(title.uppercase(), 10f, palette.textSecondary, bold = true))
+        content.addView(space(3))
+        content.addView(label(value, 20f, palette.textPrimary, bold = true))
+        panel.addView(content)
+        return panel
+    }
+
+    private fun actionPanel(icon: GlassIcon, title: String, subtitle: String, action: () -> Unit): View {
+        val panel = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            background = GlassSkin.clickableSurface(this@MainActivity, palette, 22)
+            elevation = 5.dp.toFloat()
+            isClickable = true
+            isFocusable = true
+            setPadding(15.dp, 14.dp, 15.dp, 14.dp)
+            setOnClickListener { action() }
+        }
+        panel.addView(iconBox(icon, 42), LinearLayout.LayoutParams(42.dp, 42.dp))
+        val textBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(13.dp, 0, 8.dp, 0)
+        }
+        textBlock.addView(label(title, 15f, palette.textPrimary, bold = true))
+        textBlock.addView(space(4))
+        textBlock.addView(label(subtitle, 12f, palette.textSecondary))
+        panel.addView(textBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(label("›", 25f, palette.accent))
+        addTouchFeedback(panel)
+        return panel
+    }
+
+    private fun infoPanel(icon: GlassIcon, title: String, message: String): View {
+        val panel = glassPanel(radius = 22, elevation = 5, highlighted = true)
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(16.dp, 15.dp, 16.dp, 15.dp)
+        }
+        row.addView(iconBox(icon, 38), LinearLayout.LayoutParams(38.dp, 38.dp))
+        val text = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp, 0, 0, 0)
+        }
+        text.addView(label(title, 14f, palette.textPrimary, bold = true))
+        text.addView(space(4))
+        text.addView(label(message, 12f, palette.textSecondary))
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(row)
+        return panel
+    }
+
+    private fun showOptions(
+        title: String,
+        selected: String,
+        choices: List<String>,
+        onSelected: (String) -> Unit,
+    ) {
+        val dialog = Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GlassSkin.surface(this@MainActivity, palette, 28, highlighted = true)
+            elevation = 16.dp.toFloat()
+            setPadding(20.dp, 19.dp, 20.dp, 18.dp)
+        }
+        panel.addView(label(title, 19f, palette.textPrimary, bold = true))
+        panel.addView(space(6))
+        panel.addView(
+            label(getString(R.string.select_one_option), 12f, palette.textSecondary),
+        )
+        panel.addView(space(15))
+
+        choices.forEach { choice ->
+            val option = TextView(this).apply {
+                text = if (choice == selected) {
+                    getString(R.string.selected_option, choice)
+                } else {
+                    choice
+                }
+                textSize = 14f
+                setTextColor(if (choice == selected) palette.accent else palette.textPrimary)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(15.dp, 13.dp, 15.dp, 13.dp)
+                minHeight = 48.dp
+                background = GlassSkin.clickableSurface(this@MainActivity, palette, 16)
+                isClickable = true
+                isFocusable = true
+                contentDescription = if (choice == selected) {
+                    getString(R.string.selected_option, choice)
+                } else {
+                    choice
+                }
+                setOnClickListener {
+                    onSelected(choice)
+                    dialog.dismiss()
+                }
+            }
+            addTouchFeedback(option)
+            panel.addView(option, matchWidth().apply { bottomMargin = 8.dp })
+        }
+
+        dialog.setContentView(panel)
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.attributes = window.attributes.apply { dimAmount = 0.4f }
+        }
+        dialog.show()
+        dialog.window?.setLayout(
+            minOf(resources.displayMetrics.widthPixels - 40.dp, 440.dp),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        panel.alpha = 0f
+        panel.translationY = 10.dp.toFloat()
+        panel.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(180)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun iconButton(icon: GlassIcon, description: String, action: () -> Unit): View {
+        val button = FrameLayout(this).apply {
+            background = GlassSkin.clickableSurface(this@MainActivity, palette, 17)
+            elevation = 4.dp.toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = description
+            setOnClickListener { action() }
+        }
+        button.addView(
+            GlassIconView(this, icon, palette),
+            FrameLayout.LayoutParams(22.dp, 22.dp, Gravity.CENTER),
+        )
+        addTouchFeedback(button)
+        return button
+    }
+
+    private fun iconBox(icon: GlassIcon, size: Int): View {
+        val box = FrameLayout(this).apply {
+            background = GlassSkin.surface(this@MainActivity, palette, 13, highlighted = true)
+        }
+        val iconSize = (size * 0.5f).toInt().dp
+        box.addView(
+            GlassIconView(this, icon, palette),
+            FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER),
+        )
+        return box
+    }
+
+    private fun valueChip(value: String): View =
+        label(value, 11f, palette.accent, bold = true).apply {
+            background = GlassSkin.surface(this@MainActivity, palette, 12, highlighted = true)
+            setPadding(9.dp, 7.dp, 9.dp, 7.dp)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+
+    private fun sectionKicker(text: String): TextView =
+        label(text.uppercase(), 11f, palette.accent, bold = true).apply {
+            letterSpacing = 0.1f
+        }
+
+    private fun glassPanel(
+        radius: Int,
+        elevation: Int,
+        highlighted: Boolean = false,
+    ): FrameLayout =
+        FrameLayout(this).apply {
+            background = GlassSkin.surface(this@MainActivity, palette, radius, highlighted)
+            this.elevation = elevation.dp.toFloat()
+            clipToOutline = true
+        }
+
+    private fun label(
+        text: String,
+        sizeSp: Float,
+        color: Int,
+        bold: Boolean = false,
+        centered: Boolean = false,
+    ): TextView =
+        TextView(this).apply {
+            this.text = text
+            textSize = sizeSp
+            setTextColor(color)
+            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            if (centered) gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+
+    private fun divider(): View =
+        View(this).apply {
+            setBackgroundColor(palette.divider)
+        }.also {
+            it.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1.dp,
+            ).apply {
+                topMargin = 2.dp
+                bottomMargin = 2.dp
+                marginStart = 50.dp
+            }
+        }
+
+    private fun space(height: Int): View =
+        View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(1, height.dp)
+        }
+
+    private fun matchWidth(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+
+    private fun addTouchFeedback(view: View) {
+        view.setOnTouchListener { touched, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> touched.animate()
+                    .scaleX(0.975f)
+                    .scaleY(0.975f)
+                    .setDuration(90)
+                    .start()
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL,
+                -> touched.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(150)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+            false
+        }
+    }
+
+    private fun handleThemeSelection(value: String) {
+        preferences.edit().putString(KEY_THEME, value).apply()
+        applySystemBars()
+        backdrop.updatePalette(palette)
+        showPage(Page.SETTINGS, animate = true)
+    }
+
+    private fun openSetting(row: SettingRow) {
+        val selected = preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        showOptions(
+            row.title,
+            selected,
+            resources.getStringArray(row.optionsResource).toList(),
+        ) { choice ->
+            if (row.preferenceKey == KEY_THEME) {
+                handleThemeSelection(choice)
+            } else {
+                preferences.edit().putString(row.preferenceKey, choice).apply()
+                showPage(Page.SETTINGS, animate = false)
+            }
+        }
+    }
+
+    private data class SettingRow(
+        val icon: GlassIcon,
+        val title: String,
+        val description: String,
+        val preferenceKey: String,
+        val optionsResource: Int,
+        val defaultValue: String,
+    )
 
     private val Int.dp: Int
         get() = (this * resources.displayMetrics.density).toInt()
 
-    private fun color(colorRes: Int): Int = getColor(colorRes)
+    companion object {
+        private const val PREFERENCES_NAME = "smoothrec_next_preferences"
+        private const val STATE_PAGE = "current_page"
+        private const val PAGE_ANIMATION_MS = 220L
+
+        private const val KEY_RESOLUTION = "resolution"
+        private const val KEY_FPS = "fps"
+        private const val KEY_QUALITY = "quality"
+        private const val KEY_AUDIO_SOURCE = "audio_source"
+        private const val KEY_MICROPHONE = "microphone_enabled"
+        private const val KEY_WATERMARK = "watermark_enabled"
+        private const val KEY_THEME = "theme"
+
+        private const val DEFAULT_RESOLUTION = "1080p"
+        private const val DEFAULT_FPS = "30 FPS"
+        private const val DEFAULT_QUALITY = "Balanced"
+        private const val DEFAULT_AUDIO_SOURCE = "Microphone"
+
+        private const val THEME_SYSTEM = "System"
+        private const val THEME_LIGHT = "Light"
+        private const val THEME_DARK = "Dark"
+    }
 }

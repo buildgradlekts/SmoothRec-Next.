@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="resolution_options">
+        <item>720p</item>
+        <item>1080p</item>
+        <item>1440p</item>
+        <item>2160p</item>
+    </string-array>
+    <string-array name="fps_options">
+        <item>30 FPS</item>
+        <item>60 FPS</item>
+    </string-array>
+    <string-array name="quality_options">
+        <item>Economy</item>
+        <item>Balanced</item>
+        <item>High</item>
+        <item>Maximum</item>
+    </string-array>
+    <string-array name="audio_source_options">
+        <item>Microphone</item>
+        <item>Device audio</item>
+        <item>Device audio + microphone</item>
+    </string-array>
+    <string-array name="theme_options">
+        <item>System</item>
+        <item>Light</item>
+        <item>Dark</item>
+    </string-array>
+</resources>
