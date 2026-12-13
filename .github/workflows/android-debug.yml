@@ -36,6 +36,9 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Prepare Gradle debug key directory
+        run: mkdir -p "$HOME/.android"
+
       - name: Restore stable Gradle debug signing key
         uses: actions/cache@v4
         with:
@@ -50,6 +53,11 @@ jobs:
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug
+
+      - name: Inspect Debug signing configuration
+        run: |
+          ./gradlew :app:signingReport
+          find "$HOME/.android" "$ANDROID_HOME" -type f -name debug.keystore -print 2>/dev/null || true
 
       - name: Verify Debug APK
         run: |
