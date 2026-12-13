@@ -101,8 +101,8 @@
     <string name="gaming_dropped_frames">Capture frames discarded</string>
     <string name="gaming_recording_status">Recording status</string>
     <string name="gaming_temperature_note">CPU/GPU temperature is not exposed by this device metric source. Battery temperature is not used as a substitute.</string>
-    <string name="gaming_capture_fps_note">Capture FPS measures the SmoothRec capture pipeline only; it is not the game's internal FPS.</string>
-    <string name="gaming_frames_note">Discarded frames count only the capture pipeline's stale frames when that pipeline is active; it is not inferred from FPS changes.</string>
+    <string name="gaming_capture_fps_note">Capture FPS measures the SmoothRec capture pipeline only; it is not the internal FPS of the game.</string>
+    <string name="gaming_frames_note">Only stale frames discarded by the capture pipeline are counted when it is active; this value is not inferred from FPS changes.</string>
     <string name="gaming_configuration_action">Gaming configuration</string>
     <string name="gaming_effects_section">EFFECTIVE VISUAL EFFECTS</string>
     <string name="gaming_effects_animations">Page and control animations</string>
