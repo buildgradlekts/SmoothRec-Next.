@@ -2,8 +2,13 @@
 <resources>
     <attr name="srBackground" format="color" />
     <attr name="srNavBarBackground" format="color" />
+    <attr name="srAccent" format="color" />
+    <attr name="srRecordingAccent" format="color" />
 
     <color name="dark_recording_accent">#FFFF5A5F</color>
+    <color name="engine_overlay_dark_accent">#FF7C5CFF</color>
+    <color name="engine_overlay_light_accent">#FF5E3FE8</color>
+    <color name="engine_overlay_light_recording_accent">#FFE53935</color>
     <color name="icon_white">#FFFFFFFF</color>
     <color name="engine_overlay_dark_background">#FF0D0E14</color>
     <color name="engine_overlay_light_background">#FFF6F7FB</color>
@@ -16,6 +21,8 @@
         <item name="android:navigationBarColor">@color/engine_overlay_dark_navigation</item>
         <item name="srBackground">@color/engine_overlay_dark_background</item>
         <item name="srNavBarBackground">@color/engine_overlay_dark_navigation</item>
+        <item name="srAccent">@color/engine_overlay_dark_accent</item>
+        <item name="srRecordingAccent">@color/dark_recording_accent</item>
     </style>
 
     <style name="Theme.SmoothRec.Light" parent="android:style/Theme.Material.Light.NoActionBar">
@@ -24,5 +31,7 @@
         <item name="android:navigationBarColor">@color/engine_overlay_light_navigation</item>
         <item name="srBackground">@color/engine_overlay_light_background</item>
         <item name="srNavBarBackground">@color/engine_overlay_light_navigation</item>
+        <item name="srAccent">@color/engine_overlay_light_accent</item>
+        <item name="srRecordingAccent">@color/engine_overlay_light_recording_accent</item>
     </style>
 </resources>
