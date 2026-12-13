@@ -1466,7 +1466,6 @@ class MainActivity : Activity() {
     private fun animationsAllowed(): Boolean =
         !shouldReduceVisualEffects() &&
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
-    }
 
     private fun actionPanel(icon: GlassIcon, title: String, subtitle: String, action: () -> Unit): View {
         val panel = LinearLayout(this).apply {
@@ -1711,7 +1710,7 @@ class MainActivity : Activity() {
 
     private fun openSetting(row: SettingRow) {
         val selected = if (row.preferenceKey == KEY_RESOLUTION) {
-            currentResolutionSelection()
+            currentResolutionLabel()
         } else {
             preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
         }
