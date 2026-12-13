@@ -25,6 +25,9 @@ class MainActivity : Activity() {
         LIBRARY,
     }
 
+    private fun isGamingModeEnabled(): Boolean =
+        preferences.getBoolean(KEY_GAMING_MODE, false)
+
     private lateinit var preferences: SharedPreferences
     private lateinit var pageHost: FrameLayout
     private lateinit var backdrop: LiquidBackdropView
@@ -39,6 +42,7 @@ class MainActivity : Activity() {
 
         val root = FrameLayout(this)
         backdrop = LiquidBackdropView(this, palette)
+        backdrop.setReducedEffects(isGamingModeEnabled())
         root.addView(
             backdrop,
             FrameLayout.LayoutParams(
@@ -101,8 +105,8 @@ class MainActivity : Activity() {
 
     private fun currentPalette(): GlassPalette {
         val dark = when (preferences.getString(KEY_THEME, THEME_SYSTEM)) {
-            THEME_LIGHT -> false
-            THEME_DARK -> true
+            THEME_LIGHT, THEME_CLEAR -> false
+            THEME_DARK, THEME_SHADOW -> true
             else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES
         }
@@ -180,7 +184,7 @@ class MainActivity : Activity() {
             ),
         )
 
-        if (animate) {
+        if (animate && !isGamingModeEnabled()) {
             scrollView.alpha = 0f
             scrollView.translationX = 12.dp.toFloat()
             scrollView.animate()
@@ -367,13 +371,7 @@ class MainActivity : Activity() {
         )
         parent.addView(space(12))
         parent.addView(
-            actionPanel(
-                GlassIcon.SETTINGS,
-                getString(R.string.settings_action),
-                getString(R.string.settings_action_subtitle),
-            ) {
-                showPage(Page.SETTINGS, animate = true)
-            },
+            gamingModePanel(),
             matchWidth(),
         )
         parent.addView(space(16))
@@ -513,7 +511,13 @@ class MainActivity : Activity() {
     }
 
     private fun settingOption(row: SettingRow): View {
-        val selected = preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        val storedValue = preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        val selected = when {
+            row.preferenceKey != KEY_THEME -> storedValue
+            storedValue == THEME_LIGHT -> THEME_CLEAR
+            storedValue == THEME_DARK -> THEME_SHADOW
+            else -> storedValue
+        }
         val container = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
@@ -664,6 +668,76 @@ class MainActivity : Activity() {
         content.addView(space(3))
         content.addView(label(value, 20f, palette.textPrimary, bold = true))
         panel.addView(content)
+        return panel
+    }
+
+    private fun gamingModePanel(): View {
+        val panel = glassPanel(radius = 22, elevation = 7, highlighted = true)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16.dp, 16.dp, 16.dp, 15.dp)
+        }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+        }
+        header.addView(iconBox(GlassIcon.GAMING, 42), LinearLayout.LayoutParams(42.dp, 42.dp))
+        val text = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp, 0, 8.dp, 0)
+        }
+        text.addView(label(getString(R.string.gaming_mode_title), 15f, palette.textPrimary, bold = true))
+        text.addView(space(4))
+        text.addView(label(getString(R.string.gaming_mode_subtitle), 12f, palette.textSecondary))
+        header.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val enabled = isGamingModeEnabled()
+        val toggle = GlassToggleView(this, palette, enabled).apply {
+            contentDescription = getString(R.string.toggle_setting, getString(R.string.gaming_mode_title))
+        }
+        header.addView(toggle, LinearLayout.LayoutParams(48.dp, 30.dp))
+        content.addView(header)
+        content.addView(space(13))
+
+        val statusRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            background = GlassSkin.surface(this@MainActivity, palette, 14)
+            setPadding(10.dp, 8.dp, 12.dp, 8.dp)
+        }
+        val statusDot = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(if (enabled) palette.accentSecondary else palette.textSecondary)
+            }
+        }
+        statusRow.addView(statusDot, LinearLayout.LayoutParams(8.dp, 8.dp))
+        val statusLabel = label(
+            getString(if (enabled) R.string.gaming_mode_active else R.string.gaming_mode_inactive),
+            12f,
+            if (enabled) palette.accentSecondary else palette.textSecondary,
+            bold = true,
+        ).apply {
+            setPadding(9.dp, 0, 0, 0)
+        }
+        statusRow.addView(statusLabel)
+        content.addView(statusRow)
+        content.addView(space(10))
+        content.addView(label(getString(R.string.gaming_mode_scope), 11f, palette.textSecondary))
+        panel.addView(content)
+
+        toggle.setOnCheckedChangeListener { checked ->
+            preferences.edit().putBoolean(KEY_GAMING_MODE, checked).apply()
+            backdrop.setReducedEffects(checked)
+            statusDot.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(if (checked) palette.accentSecondary else palette.textSecondary)
+            }
+            statusLabel.text = getString(
+                if (checked) R.string.gaming_mode_active else R.string.gaming_mode_inactive,
+            )
+            statusLabel.setTextColor(if (checked) palette.accentSecondary else palette.textSecondary)
+        }
         return panel
     }
 
@@ -831,7 +905,7 @@ class MainActivity : Activity() {
     ): FrameLayout =
         FrameLayout(this).apply {
             background = GlassSkin.surface(this@MainActivity, palette, radius, highlighted)
-            this.elevation = elevation.dp.toFloat()
+            this.elevation = (elevation * if (palette.isDark) 1.65f else 1f).dp.toFloat()
             clipToOutline = true
         }
 
@@ -944,6 +1018,7 @@ class MainActivity : Activity() {
         private const val KEY_MICROPHONE = "microphone_enabled"
         private const val KEY_WATERMARK = "watermark_enabled"
         private const val KEY_THEME = "theme"
+        private const val KEY_GAMING_MODE = "gaming_mode_enabled"
 
         private const val DEFAULT_RESOLUTION = "1080p"
         private const val DEFAULT_FPS = "30 FPS"
@@ -953,5 +1028,7 @@ class MainActivity : Activity() {
         private const val THEME_SYSTEM = "System"
         private const val THEME_LIGHT = "Light"
         private const val THEME_DARK = "Dark"
+        private const val THEME_CLEAR = "Clear Glass"
+        private const val THEME_SHADOW = "Shadow Glass"
     }
 }

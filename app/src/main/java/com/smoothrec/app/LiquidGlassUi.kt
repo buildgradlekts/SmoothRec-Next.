@@ -47,40 +47,40 @@ internal data class GlassPalette(
     companion object {
         fun light() = GlassPalette(
             isDark = false,
-            backgroundTop = Color.rgb(232, 243, 240),
-            backgroundBottom = Color.rgb(207, 225, 222),
-            glowOne = Color.argb(105, 65, 155, 140),
-            glowTwo = Color.argb(75, 235, 181, 111),
-            surfaceTop = Color.argb(218, 255, 255, 255),
-            surfaceBottom = Color.argb(176, 239, 249, 246),
-            surfaceBorder = Color.argb(222, 255, 255, 255),
-            surfaceHighlight = Color.argb(126, 255, 255, 255),
-            textPrimary = Color.rgb(21, 44, 41),
-            textSecondary = Color.rgb(74, 101, 96),
-            accent = Color.rgb(0, 105, 92),
-            accentSecondary = Color.rgb(183, 104, 23),
-            warning = Color.rgb(191, 116, 31),
-            divider = Color.argb(42, 0, 82, 72),
-            ripple = Color.argb(35, 0, 105, 92),
+            backgroundTop = Color.rgb(250, 251, 253),
+            backgroundBottom = Color.rgb(222, 226, 232),
+            glowOne = Color.argb(112, 255, 255, 255),
+            glowTwo = Color.argb(70, 177, 186, 197),
+            surfaceTop = Color.argb(232, 255, 255, 255),
+            surfaceBottom = Color.argb(194, 242, 244, 247),
+            surfaceBorder = Color.argb(228, 255, 255, 255),
+            surfaceHighlight = Color.argb(150, 255, 255, 255),
+            textPrimary = Color.rgb(24, 26, 30),
+            textSecondary = Color.rgb(82, 87, 95),
+            accent = Color.rgb(87, 96, 106),
+            accentSecondary = Color.rgb(190, 39, 53),
+            warning = Color.rgb(190, 39, 53),
+            divider = Color.argb(48, 63, 70, 80),
+            ripple = Color.argb(32, 90, 98, 109),
         )
 
         fun dark() = GlassPalette(
             isDark = true,
-            backgroundTop = Color.rgb(7, 27, 30),
-            backgroundBottom = Color.rgb(10, 43, 47),
-            glowOne = Color.argb(124, 26, 116, 103),
-            glowTwo = Color.argb(82, 161, 98, 50),
-            surfaceTop = Color.argb(205, 24, 57, 62),
-            surfaceBottom = Color.argb(174, 13, 39, 45),
-            surfaceBorder = Color.argb(91, 225, 255, 246),
-            surfaceHighlight = Color.argb(56, 240, 255, 250),
-            textPrimary = Color.rgb(236, 249, 246),
-            textSecondary = Color.rgb(169, 197, 192),
-            accent = Color.rgb(135, 231, 207),
-            accentSecondary = Color.rgb(255, 198, 122),
-            warning = Color.rgb(255, 190, 112),
-            divider = Color.argb(42, 225, 255, 246),
-            ripple = Color.argb(44, 135, 231, 207),
+            backgroundTop = Color.rgb(3, 4, 6),
+            backgroundBottom = Color.rgb(12, 14, 18),
+            glowOne = Color.argb(72, 196, 205, 216),
+            glowTwo = Color.argb(28, 255, 38, 63),
+            surfaceTop = Color.argb(220, 38, 41, 47),
+            surfaceBottom = Color.argb(198, 14, 16, 20),
+            surfaceBorder = Color.argb(116, 225, 231, 239),
+            surfaceHighlight = Color.argb(86, 255, 255, 255),
+            textPrimary = Color.rgb(246, 247, 249),
+            textSecondary = Color.rgb(178, 183, 191),
+            accent = Color.rgb(198, 204, 213),
+            accentSecondary = Color.rgb(255, 38, 63),
+            warning = Color.rgb(255, 54, 75),
+            divider = Color.argb(46, 224, 230, 238),
+            ripple = Color.argb(34, 214, 221, 230),
         )
     }
 }
@@ -97,6 +97,7 @@ internal enum class GlassIcon {
     MICROPHONE,
     WATERMARK,
     THEME,
+    GAMING,
     RECORD,
     SPARKLE,
 }
@@ -143,10 +144,10 @@ internal object GlassSkin {
     fun circle(palette: GlassPalette): Drawable =
         GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(palette.accent.withOpacity(if (palette.isDark) 0.3f else 0.16f))
+            setColor(palette.accentSecondary.withOpacity(if (palette.isDark) 0.3f else 0.16f))
             setStroke(
                 2,
-                palette.accent.withOpacity(if (palette.isDark) 0.8f else 0.55f),
+                palette.accentSecondary.withOpacity(if (palette.isDark) 0.8f else 0.55f),
             )
         }
 }
@@ -158,10 +159,14 @@ internal class LiquidBackdropView @JvmOverloads constructor(
 ) : View(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lowResourceMode: Boolean
+    private var reducedEffects = false
     private var backgroundShader: LinearGradient? = null
     private var firstGlow: RadialGradient? = null
     private var secondGlow: RadialGradient? = null
     private val glowRect = RectF()
+    private var reflectionProgress = -1f
+    private var reflectionPlayed = false
+    private var reflectionAnimator: ValueAnimator? = null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -174,6 +179,40 @@ internal class LiquidBackdropView @JvmOverloads constructor(
         palette = value
         rebuildShaders(width, height)
         invalidate()
+    }
+
+    fun setReducedEffects(enabled: Boolean) {
+        if (reducedEffects == enabled) return
+        reducedEffects = enabled
+        if (enabled) {
+            reflectionAnimator?.cancel()
+            reflectionProgress = -1f
+        }
+        updateBlurEffect()
+        rebuildShaders(width, height)
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!reflectionPlayed && !lowResourceMode && !reducedEffects) {
+            reflectionPlayed = true
+            reflectionAnimator = ValueAnimator.ofFloat(-0.25f, 1.25f).apply {
+                duration = 720
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    reflectionProgress = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        reflectionAnimator?.cancel()
+        reflectionAnimator = null
+        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -196,7 +235,7 @@ internal class LiquidBackdropView @JvmOverloads constructor(
         }
         paint.shader = null
 
-        if (!lowResourceMode) {
+        if (!lowResourceMode && !reducedEffects) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = context.dp(1).toFloat()
             paint.color = palette.surfaceBorder.withOpacity(0.18f)
@@ -204,6 +243,25 @@ internal class LiquidBackdropView @JvmOverloads constructor(
             paint.color = palette.accent.withOpacity(0.09f)
             canvas.drawCircle(width * 0.04f, height * 0.78f, context.dp(164).toFloat(), paint)
             paint.style = Paint.Style.FILL
+
+            if (width > 0 && height > 0 && reflectionProgress in 0f..1f) {
+                val center = (width + height) * reflectionProgress
+                paint.shader = LinearGradient(
+                    center - height,
+                    height.toFloat(),
+                    center,
+                    0f,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        palette.surfaceHighlight.withOpacity(0.22f),
+                        Color.TRANSPARENT,
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                paint.shader = null
+            }
         }
     }
 
@@ -218,6 +276,11 @@ internal class LiquidBackdropView @JvmOverloads constructor(
             palette.backgroundBottom,
             Shader.TileMode.CLAMP,
         )
+        if (lowResourceMode || reducedEffects) {
+            firstGlow = null
+            secondGlow = null
+            return
+        }
         val firstRadius = width * if (lowResourceMode) 0.45f else 0.72f
         val secondRadius = width * if (lowResourceMode) 0.34f else 0.55f
         firstGlow = RadialGradient(
@@ -240,7 +303,10 @@ internal class LiquidBackdropView @JvmOverloads constructor(
     }
 
     private fun updateBlurEffect() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !lowResourceMode) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !lowResourceMode &&
+            !reducedEffects
+        ) {
             val radius = context.dp(24).toFloat()
             setRenderEffect(
                 RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP),
@@ -372,6 +438,13 @@ internal class GlassIconView(
                     )
                 }
             }
+            GlassIcon.GAMING -> {
+                canvas.drawArc(4f, 5f, 20f, 21f, 205f, 130f, false, paint)
+                canvas.drawLine(12f, 13f, 17f, 9f, paint)
+                canvas.drawCircle(12f, 13f, 1.4f, paint)
+                canvas.drawLine(6f, 18f, 8f, 18f, paint)
+                canvas.drawLine(16f, 18f, 18f, 18f, paint)
+            }
             GlassIcon.RECORD -> {
                 paint.style = Paint.Style.FILL
                 paint.color = palette.accentSecondary
@@ -452,7 +525,7 @@ internal class GlassToggleView(
         canvas.scale(density, density)
         track.set(1f, 1f, 47f, 29f)
         paint.style = Paint.Style.FILL
-        paint.color = blend(palette.surfaceBottom, palette.accent, progress * 0.88f)
+        paint.color = blend(palette.surfaceBottom, palette.accentSecondary, progress * 0.88f)
         canvas.drawRoundRect(track, 14f, 14f, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f

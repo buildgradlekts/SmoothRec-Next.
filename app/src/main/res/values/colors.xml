@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="color_primary">#00796B</color>
-    <color name="color_primary_dark">#004D40</color>
-    <color name="color_accent">#FFB300</color>
-    <color name="screen_background">#FAFAFC</color>
-    <color name="text_primary">#1B1B1F</color>
-    <color name="text_secondary">#5F6368</color>
+    <color name="color_primary">#292D33</color>
+    <color name="color_primary_dark">#08090B</color>
+    <color name="color_accent">#C62835</color>
+    <color name="screen_background">#F7F8FA</color>
+    <color name="text_primary">#181A1D</color>
+    <color name="text_secondary">#52575F</color>
+    <color name="ic_launcher_background">#030406</color>
 </resources>

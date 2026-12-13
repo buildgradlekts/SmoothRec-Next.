@@ -40,7 +40,12 @@
     <string name="microphone_description">Include microphone audio</string>
     <string name="appearance_group">APPEARANCE</string>
     <string name="theme">Theme</string>
-    <string name="theme_description">Choose your preferred color theme</string>
+    <string name="theme_description">Choose System, Clear Glass or Shadow Glass</string>
+    <string name="gaming_mode_title">Smart Gaming Mode</string>
+    <string name="gaming_mode_subtitle">Reduce SmoothRec visual overhead while gaming</string>
+    <string name="gaming_mode_scope">Reduces background blur, decorative glow and page transitions in SmoothRec only. It does not change game settings or promise extra FPS.</string>
+    <string name="gaming_mode_active">Low-overhead mode active</string>
+    <string name="gaming_mode_inactive">Standard visual effects</string>
     <string name="watermark">Watermark</string>
     <string name="watermark_description">Show a SmoothRec mark on recordings</string>
     <string name="toggle_setting">Toggle %1$s</string>
