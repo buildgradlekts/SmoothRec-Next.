@@ -36,6 +36,12 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Restore stable Gradle debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: smoothrec-gradle-debug-keystore-v1
+
       - name: Verify Gradle Wrapper
         run: ./gradlew --version
 
@@ -44,6 +50,18 @@ jobs:
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug
+
+      - name: Verify Debug APK
+        run: |
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$apk"
+          unzip -t "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          badging="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")"
+          printf '%s\n' "$badging"
+          grep -Fq "package: name='com.smoothrec.next'" <<< "$badging"
+          grep -Fq "sdkVersion:'23'" <<< "$badging"
+          grep -Fq "targetSdkVersion:'35'" <<< "$badging"
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
