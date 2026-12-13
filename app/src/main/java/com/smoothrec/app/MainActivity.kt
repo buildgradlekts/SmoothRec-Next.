@@ -1,12 +1,22 @@
 package com.smoothrec.app
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +27,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.smoothrec.app.integration.CaptureGateway
+import com.smoothrec.app.integration.CaptureSettingsAdapter
+import com.smoothrec.app.integration.CaptureSettingsAdaptation
+import com.smoothrec.app.integration.CaptureSettingsSelection
 
 class MainActivity : Activity() {
     private enum class Page {
@@ -33,10 +47,15 @@ class MainActivity : Activity() {
     private lateinit var backdrop: LiquidBackdropView
     private var page = Page.HOME
     private var palette = GlassPalette.light()
+    private var captureSnapshot = CaptureGateway.Snapshot()
+    private var captureObserverId: Long? = null
+    private var pendingProjectionAfterOverlaySettings = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+        CaptureGateway.initialize(this)
+        captureSnapshot = CaptureGateway.currentSnapshot()
         palette = currentPalette()
         applySystemBars()
 
@@ -98,9 +117,67 @@ class MainActivity : Activity() {
         showPage(page, animate = false)
     }
 
+    override fun onStart() {
+        super.onStart()
+        captureObserverId = CaptureGateway.observe(::onCaptureSnapshot)
+    }
+
+    override fun onStop() {
+        captureObserverId?.let(CaptureGateway::removeObserver)
+        captureObserverId = null
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingProjectionAfterOverlaySettings) {
+            pendingProjectionAfterOverlaySettings = false
+            requestScreenCapture()
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_PAGE, page.name)
         super.onSaveInstanceState(outState)
+    }
+
+    @Deprecated("Use Activity Result APIs when a dependency-free contract is available.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SCREEN_CAPTURE) return
+        if (resultCode != RESULT_OK || data == null) {
+            CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
+            Toast.makeText(this, R.string.capture_projection_denied, Toast.LENGTH_SHORT).show()
+            return
+        }
+        when (val adaptation = CaptureSettingsAdapter.adapt(this, currentCaptureSettings())) {
+            is CaptureSettingsAdaptation.Unsupported -> {
+                CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
+                Toast.makeText(this, adaptation.reason, Toast.LENGTH_LONG).show()
+            }
+            is CaptureSettingsAdaptation.Supported -> {
+                adaptation.warning?.let {
+                    Toast.makeText(this, it, Toast.LENGTH_LONG).show()
+                }
+                CaptureGateway.startNewSession(this, resultCode, data, adaptation.settings)
+            }
+        }
+    }
+
+    @Deprecated("Required for the platform permission request without adding dependencies.")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_CAPTURE_PERMISSIONS) return
+        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            requestOptionalOverlayPermission()
+        } else {
+            CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
+            Toast.makeText(this, R.string.capture_permission_denied, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun currentPalette(): GlassPalette {
@@ -111,6 +188,148 @@ class MainActivity : Activity() {
                 Configuration.UI_MODE_NIGHT_YES
         }
         return if (dark) GlassPalette.dark() else GlassPalette.light()
+    }
+
+    private fun onCaptureSnapshot(snapshot: CaptureGateway.Snapshot) {
+        val stateChanged = captureSnapshot.state != snapshot.state
+        captureSnapshot = snapshot
+        if (stateChanged && ::pageHost.isInitialized) {
+            showPage(page, animate = false)
+        }
+    }
+
+    private fun currentCaptureSettings() = CaptureSettingsSelection(
+        resolution = preferences.getString(KEY_RESOLUTION, DEFAULT_RESOLUTION).orEmpty(),
+        fps = preferences.getString(KEY_FPS, DEFAULT_FPS).orEmpty(),
+        quality = preferences.getString(KEY_QUALITY, DEFAULT_QUALITY).orEmpty(),
+        audioSource = preferences.getString(KEY_AUDIO_SOURCE, DEFAULT_AUDIO_SOURCE).orEmpty(),
+        microphoneEnabled = preferences.getBoolean(KEY_MICROPHONE, true),
+        watermarkEnabled = preferences.getBoolean(KEY_WATERMARK, false),
+        theme = preferences.getString(KEY_THEME, THEME_SYSTEM).orEmpty(),
+    )
+
+    private fun onRecordButtonPressed() {
+        when (captureSnapshot.state) {
+            CaptureGateway.State.RECORDING,
+            CaptureGateway.State.PAUSED,
+            -> CaptureGateway.stopRecording(this)
+
+            CaptureGateway.State.READY -> CaptureGateway.startRecording(this)
+
+            CaptureGateway.State.AWAITING_PERMISSION,
+            CaptureGateway.State.AWAITING_OVERLAY,
+            CaptureGateway.State.AWAITING_PROJECTION,
+            CaptureGateway.State.STARTING,
+            CaptureGateway.State.STOPPING,
+            -> Unit
+
+            CaptureGateway.State.ERROR -> {
+                if (captureSnapshot.sessionActive) {
+                    CaptureGateway.endSession(this)
+                } else {
+                    requestCapturePermissions()
+                }
+            }
+
+            CaptureGateway.State.IDLE -> requestCapturePermissions()
+        }
+    }
+
+    private fun requestCapturePermissions() {
+        val required = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.RECORD_AUDIO)
+            }
+            if (Build.VERSION.SDK_INT in Build.VERSION_CODES.M..Build.VERSION_CODES.P &&
+                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+        if (required.isEmpty()) {
+            requestOptionalOverlayPermission()
+            return
+        }
+        if (preferences.getBoolean(KEY_CAPTURE_PERMISSION_REQUESTED, false)) {
+            CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
+            AlertDialog.Builder(this)
+                .setTitle(R.string.capture_permission_title)
+                .setMessage(R.string.capture_permission_message)
+                .setPositiveButton(R.string.open_app_settings) { _, _ ->
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName"),
+                        ),
+                    )
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        preferences.edit().putBoolean(KEY_CAPTURE_PERMISSION_REQUESTED, true).apply()
+        CaptureGateway.updateUiState(CaptureGateway.State.AWAITING_PERMISSION)
+        requestPermissions(required.toTypedArray(), REQUEST_CAPTURE_PERMISSIONS)
+    }
+
+    private fun requestOptionalOverlayPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            Settings.canDrawOverlays(this) ||
+            preferences.getBoolean(KEY_OVERLAY_PERMISSION_PROMPTED, false)
+        ) {
+            requestScreenCapture()
+            return
+        }
+        preferences.edit().putBoolean(KEY_OVERLAY_PERMISSION_PROMPTED, true).apply()
+        CaptureGateway.updateUiState(CaptureGateway.State.AWAITING_OVERLAY)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.capture_overlay_title)
+            .setMessage(R.string.capture_overlay_message)
+            .setPositiveButton(R.string.capture_overlay_enable) { _, _ ->
+                pendingProjectionAfterOverlaySettings = true
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName"),
+                        ),
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    pendingProjectionAfterOverlaySettings = false
+                    Toast.makeText(
+                        this,
+                        R.string.capture_overlay_unavailable,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    requestScreenCapture()
+                }
+            }
+            .setNegativeButton(R.string.capture_overlay_continue) { _, _ ->
+                requestScreenCapture()
+            }
+            .setOnCancelListener { requestScreenCapture() }
+            .show()
+    }
+
+    private fun requestScreenCapture() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        if (manager == null) {
+            CaptureGateway.updateUiState(
+                CaptureGateway.State.ERROR,
+                getString(R.string.capture_start_failed, "MediaProjection unavailable"),
+            )
+            return
+        }
+        CaptureGateway.updateUiState(CaptureGateway.State.AWAITING_PROJECTION)
+        val consentIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice())
+        } else {
+            manager.createScreenCaptureIntent()
+        }
+        startActivityForResult(consentIntent, REQUEST_SCREEN_CAPTURE)
     }
 
     private fun applySystemBars() {
@@ -291,14 +510,22 @@ class MainActivity : Activity() {
             elevation = 14.dp.toFloat()
             isClickable = true
             isFocusable = true
-            contentDescription = getString(R.string.record_button_description)
-            setOnClickListener {
-                Toast.makeText(
-                    this@MainActivity,
-                    R.string.recording_not_available,
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
+            contentDescription = getString(
+                if (shouldStopCapture()) {
+                    R.string.capture_action_stop
+                } else {
+                    R.string.capture_action_start
+                },
+            )
+            isEnabled = captureSnapshot.state !in setOf(
+                CaptureGateway.State.AWAITING_PERMISSION,
+                CaptureGateway.State.AWAITING_OVERLAY,
+                CaptureGateway.State.AWAITING_PROJECTION,
+                CaptureGateway.State.STARTING,
+                CaptureGateway.State.STOPPING,
+            )
+            alpha = if (isEnabled) 1f else 0.72f
+            setOnClickListener { onRecordButtonPressed() }
         }
         val recordCore = FrameLayout(this).apply {
             background = GlassSkin.circle(palette)
@@ -315,12 +542,12 @@ class MainActivity : Activity() {
         heroContent.addView(recordButton, LinearLayout.LayoutParams(156.dp, 156.dp))
         heroContent.addView(space(16))
         heroContent.addView(
-            label(getString(R.string.start_recording), 18f, palette.textPrimary, bold = true),
+            label(captureActionLabel(), 18f, palette.textPrimary, bold = true),
         )
         heroContent.addView(space(6))
         heroContent.addView(
             label(
-                getString(R.string.recording_engine_note),
+                captureDescription(),
                 13f,
                 palette.textSecondary,
                 centered = true,
@@ -333,6 +560,28 @@ class MainActivity : Activity() {
         parent.addView(sectionKicker(getString(R.string.selected_capture_settings)))
         parent.addView(space(10))
 
+        val telemetry = captureSnapshot.telemetry.takeIf {
+            captureSnapshot.state == CaptureGateway.State.RECORDING ||
+                captureSnapshot.state == CaptureGateway.State.PAUSED
+        }
+        val actualResolution = if (telemetry != null) {
+            if (telemetry.width > 0 && telemetry.height > 0) {
+                "${telemetry.width}×${telemetry.height}"
+            } else {
+                getString(R.string.capture_metric_unavailable)
+            }
+        } else {
+            preferences.getString(KEY_RESOLUTION, DEFAULT_RESOLUTION).orEmpty()
+        }
+        val actualFps = if (telemetry != null) {
+            if (telemetry.effectiveFps > 0) {
+                "${telemetry.effectiveFps} FPS"
+            } else {
+                getString(R.string.capture_metric_unavailable)
+            }
+        } else {
+            preferences.getString(KEY_FPS, DEFAULT_FPS).orEmpty()
+        }
         val stats = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -340,7 +589,7 @@ class MainActivity : Activity() {
             metricPanel(
                 GlassIcon.RESOLUTION,
                 getString(R.string.resolution),
-                preferences.getString(KEY_RESOLUTION, DEFAULT_RESOLUTION).orEmpty(),
+                actualResolution,
             ),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = 6.dp
@@ -350,11 +599,11 @@ class MainActivity : Activity() {
             metricPanel(
                 GlassIcon.FPS,
                 getString(R.string.frame_rate),
-                preferences.getString(KEY_FPS, DEFAULT_FPS).orEmpty(),
+                actualFps,
             ),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = 6.dp
-            },
+            }
         )
         parent.addView(stats)
 
@@ -645,15 +894,88 @@ class MainActivity : Activity() {
         val dot = View(this).apply {
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(palette.warning)
+                setColor(
+                    when (captureSnapshot.state) {
+                        CaptureGateway.State.RECORDING -> palette.accent
+                        CaptureGateway.State.PAUSED,
+                        CaptureGateway.State.AWAITING_OVERLAY,
+                        CaptureGateway.State.STARTING,
+                        CaptureGateway.State.STOPPING,
+                        -> palette.warning
+                        else -> palette.accentSecondary
+                    },
+                )
             }
         }
         badge.addView(dot, LinearLayout.LayoutParams(8.dp, 8.dp))
         badge.addView(
-            label(getString(R.string.capture_unavailable), 12f, palette.textSecondary, bold = true)
+            label(captureStateLabel(), 12f, palette.textSecondary, bold = true)
                 .apply { setPadding(9.dp, 0, 0, 0) },
         )
         return badge
+    }
+
+    private fun captureStateLabel(): String = when (captureSnapshot.state) {
+        CaptureGateway.State.IDLE -> getString(R.string.capture_state_ready)
+        CaptureGateway.State.AWAITING_PERMISSION -> getString(R.string.capture_state_permission)
+        CaptureGateway.State.AWAITING_OVERLAY -> getString(R.string.capture_state_overlay)
+        CaptureGateway.State.AWAITING_PROJECTION -> getString(R.string.capture_state_projection)
+        CaptureGateway.State.STARTING -> getString(R.string.capture_state_starting)
+        CaptureGateway.State.READY -> getString(R.string.capture_state_session_ready)
+        CaptureGateway.State.RECORDING -> getString(R.string.capture_state_recording)
+        CaptureGateway.State.PAUSED -> getString(R.string.capture_state_paused)
+        CaptureGateway.State.STOPPING -> getString(R.string.capture_state_stopping)
+        CaptureGateway.State.ERROR -> captureSnapshot.message
+            ?: getString(R.string.capture_state_error)
+    }
+
+    private fun captureActionLabel(): String = when (captureSnapshot.state) {
+        CaptureGateway.State.RECORDING,
+        CaptureGateway.State.PAUSED,
+        -> getString(R.string.capture_action_stop)
+        CaptureGateway.State.AWAITING_PERMISSION,
+        CaptureGateway.State.AWAITING_OVERLAY,
+        CaptureGateway.State.AWAITING_PROJECTION,
+        CaptureGateway.State.STARTING,
+        CaptureGateway.State.STOPPING,
+        -> getString(R.string.capture_action_wait)
+        CaptureGateway.State.ERROR -> if (captureSnapshot.sessionActive) {
+            getString(R.string.capture_action_stop)
+        } else {
+            getString(R.string.capture_action_start)
+        }
+        else -> getString(R.string.capture_action_start)
+    }
+
+    private fun shouldStopCapture(): Boolean =
+        captureSnapshot.state == CaptureGateway.State.RECORDING ||
+            captureSnapshot.state == CaptureGateway.State.PAUSED ||
+            (captureSnapshot.state == CaptureGateway.State.ERROR && captureSnapshot.sessionActive)
+
+    private fun captureDescription(): String {
+        val telemetry = captureSnapshot.telemetry
+        if (captureSnapshot.state == CaptureGateway.State.ERROR && !captureSnapshot.message.isNullOrBlank()) {
+            return captureSnapshot.message
+        }
+        if (telemetry != null &&
+            (captureSnapshot.state == CaptureGateway.State.RECORDING ||
+                captureSnapshot.state == CaptureGateway.State.PAUSED) &&
+            telemetry.width > 0 &&
+            telemetry.height > 0
+        ) {
+            return getString(
+                R.string.capture_actual_summary,
+                telemetry.width,
+                telemetry.height,
+                if (telemetry.effectiveFps > 0) {
+                    telemetry.effectiveFps.toString()
+                } else {
+                    getString(R.string.capture_metric_unavailable)
+                },
+                telemetry.configuredFps,
+            )
+        }
+        return getString(R.string.capture_status_description)
     }
 
     private fun metricPanel(icon: GlassIcon, title: String, value: String): View {
@@ -1011,6 +1333,8 @@ class MainActivity : Activity() {
         private const val PREFERENCES_NAME = "smoothrec_next_preferences"
         private const val STATE_PAGE = "current_page"
         private const val PAGE_ANIMATION_MS = 220L
+        private const val REQUEST_CAPTURE_PERMISSIONS = 2401
+        private const val REQUEST_SCREEN_CAPTURE = 2402
 
         private const val KEY_RESOLUTION = "resolution"
         private const val KEY_FPS = "fps"
@@ -1020,6 +1344,7 @@ class MainActivity : Activity() {
         private const val KEY_WATERMARK = "watermark_enabled"
         private const val KEY_THEME = "theme"
         private const val KEY_GAMING_MODE = "gaming_mode_enabled"
+        private const val KEY_CAPTURE_PERMISSION_REQUESTED = "capture_permission_requested"
 
         private const val DEFAULT_RESOLUTION = "1080p"
         private const val DEFAULT_FPS = "30 FPS"

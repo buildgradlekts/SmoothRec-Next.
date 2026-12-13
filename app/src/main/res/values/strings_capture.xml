@@ -1,0 +1,80 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="profile_light">Light</string>
+    <string name="capture_mode_single_app">Una app</string>
+    <string name="capture_mode_full_screen">Pantalla completa</string>
+    <string name="session_not_active">Sesión no activa. Abre SmoothRec y toca Grabar para autorizar la captura.</string>
+    <string name="overlay_hidden_during_recording">Barra oculta al grabar. Usa la notificación para pausar o detener.</string>
+    <string name="profile_balanced">Balanced</string>
+    <string name="profile_quality">Quality</string>
+    <string name="quality_auto">Auto</string>
+    <string name="quality_low">4 Mbps</string>
+    <string name="quality_medium">8 Mbps</string>
+    <string name="quality_high">12 Mbps</string>
+    <string name="quality_ultra">16 Mbps</string>
+    <string name="quality_max">24 Mbps</string>
+    <string name="duration_unlimited">Unlimited</string>
+    <string name="duration_5m">5 min</string>
+    <string name="duration_15m">15 min</string>
+    <string name="duration_30m">30 min</string>
+    <string name="duration_60m">60 min</string>
+    <string name="duration_limit_reached">Duration limit reached · video saved</string>
+    <string name="notification_low_storage">Low storage; free space soon</string>
+    <string name="notification_thermal_warning">Device is hot; consider stopping the recording</string>
+    <string name="notification_storage_stop">Storage is critically low; recording stopped and video saved</string>
+
+    <string name="resolution_screen">Auto</string>
+    <string name="resolution_1080p">1080p</string>
+    <string name="resolution_720p">720p</string>
+    <string name="audio_internal">Internal</string>
+    <string name="audio_mic">Microphone</string>
+    <string name="audio_mixed">Internal + Mic</string>
+    <string name="channel_mono">Mono</string>
+    <string name="channel_stereo">Stereo</string>
+
+    <string name="theme_auto">Auto</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="language_auto">Auto</string>
+    <string name="language_es">Español</string>
+    <string name="language_en">English</string>
+    <string name="language_zh">中文</string>
+    <string name="language_hi">हिन्दी</string>
+    <string name="language_ar">العربية</string>
+    <string name="audio_fallback_permission">Microphone permission missing: recording video only.</string>
+    <string name="audio_fallback_internal">Internal audio unavailable: recording video only.</string>
+    <string name="audio_fallback_mic">Microphone unavailable: recording video only.</string>
+    <string name="audio_fallback_mixed">Could not capture audio sources: video only.</string>
+    <string name="audio_fallback_mixed_mic">Internal audio unavailable: microphone only.</string>
+    <string name="audio_fallback_mixed_internal">Microphone unavailable: internal audio only.</string>
+    <string name="audio_fallback_encoder">Audio encoder failed: recording video only.</string>
+    <string name="audio_fallback_silent">Selected audio source is silent.</string>
+    <string name="audio_internal_silent">Internal audio is muted or blocked by the source app.</string>
+    <string name="audio_internal_fallback">Internal audio silent: falling back to microphone.</string>
+    <string name="audio_channels_fallback">Audio channels adjusted automatically for this device.</string>
+    <string name="fallback_resolution">Adjusted to %1$d×%2$d · %3$d FPS for device compatibility.</string>
+    <string name="fallback_framerate">Adjusted to %1$d FPS for device compatibility.</string>
+    <string name="recording_saved">Recording saved to Movies/SmoothRec</string>
+    <string name="recording_error">Recording error: %1$s</string>
+
+    <string name="notification_channel_name">Screen Recording</string>
+    <string name="notification_channel_description">Persistent notification while SmoothRec is active.</string>
+    <string name="notification_title">SmoothRec</string>
+    <string name="notification_text_dynamic">Recording · %1$d×%2$d · %3$d FPS</string>
+    <string name="notification_stop_action">Stop</string>
+    <string name="notification_pause_action">Pause</string>
+    <string name="notification_resume_action">Resume</string>
+    <string name="notification_close_action">Close</string>
+    <string name="notification_session_text">Session ready · tap bubble to record</string>
+    <string name="notification_recording_time">Recording · %1$s</string>
+    <string name="notification_paused_time">Paused · %1$s</string>
+
+    <string name="overlay_start">Record</string>
+    <string name="overlay_pause">Pause</string>
+    <string name="overlay_minimize">Minimize</string>
+    <string name="overlay_close">Close</string>
+    <string name="overlay_bubble_description">SmoothRec controls</string>
+    <string name="fps_overlay_value">%1$d FPS</string>
+    <string name="fps_overlay_waiting">-- FPS</string>
+    <string name="fps_overlay_paused">PAUSED</string>
+</resources>

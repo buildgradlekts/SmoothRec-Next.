@@ -1,0 +1,75 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources><string name="profile_light">Ligero</string>
+    <string name="profile_balanced">Equilibrado</string>
+    <string name="profile_quality">Calidad</string>
+    <string name="quality_auto">Auto</string>
+    <string name="quality_low">4 Mbps</string>
+    <string name="quality_medium">8 Mbps</string>
+    <string name="quality_high">12 Mbps</string>
+    <string name="quality_ultra">16 Mbps</string>
+    <string name="quality_max">24 Mbps</string>
+    <string name="duration_unlimited">Sin límite</string>
+    <string name="duration_5m">5 min</string>
+    <string name="duration_15m">15 min</string>
+    <string name="duration_30m">30 min</string>
+    <string name="duration_60m">60 min</string>
+    <string name="duration_limit_reached">Límite de duración alcanzado · vídeo guardado</string>
+    <string name="notification_low_storage">Queda poco espacio; libera almacenamiento pronto</string>
+    <string name="notification_thermal_warning">El dispositivo está caliente; considera detener la grabación</string>
+    <string name="notification_storage_stop">Espacio crítico: se detuvo la grabación y se guardó el vídeo</string>
+
+    <string name="resolution_screen">Auto</string>
+    <string name="resolution_1080p">1080p</string>
+    <string name="resolution_720p">720p</string>
+    <string name="audio_internal">Interno</string>
+    <string name="audio_mic">Micrófono</string>
+    <string name="audio_mixed">Interno + Mic</string>
+    <string name="channel_mono">Mono</string>
+    <string name="channel_stereo">Estéreo</string>
+
+    <string name="theme_auto">Auto</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="theme_light">Claro</string>
+    <string name="language_auto">Auto</string>
+    <string name="language_es">Español</string>
+    <string name="language_en">English</string>
+    <string name="language_zh">中文</string>
+    <string name="language_hi">हिन्दी</string>
+    <string name="language_ar">العربية</string>
+    <string name="audio_fallback_permission">Sin permiso de micrófono: se grabará solo vídeo.</string>
+    <string name="audio_fallback_internal">Audio interno no disponible: se grabará solo vídeo.</string>
+    <string name="audio_fallback_mic">Micrófono no disponible: se grabará solo vídeo.</string>
+    <string name="audio_fallback_mixed">No se pudieron capturar fuentes de audio: solo vídeo.</string>
+    <string name="audio_fallback_mixed_mic">Audio interno no disponible: solo micrófono.</string>
+    <string name="audio_fallback_mixed_internal">Micrófono no disponible: solo audio interno.</string>
+    <string name="audio_fallback_encoder">Error en codificador de audio: se grabará solo vídeo.</string>
+    <string name="audio_fallback_silent">La fuente de audio no entrega señal.</string>
+    <string name="audio_internal_silent">Audio interno bloqueado o en silencio por la app de origen.</string>
+    <string name="audio_internal_fallback">Audio interno sin señal: se usa micrófono como respaldo.</string>
+    <string name="audio_channels_fallback">Canales ajustados automáticamente según el dispositivo.</string>
+    <string name="fallback_resolution">Ajustado a %1$d×%2$d · %3$d FPS por compatibilidad.</string>
+    <string name="fallback_framerate">Ajustado a %1$d FPS por compatibilidad.</string>
+    <string name="recording_saved">Grabación guardada en Movies/SmoothRec</string>
+    <string name="recording_error">Error al grabar: %1$s</string>
+
+    <string name="notification_channel_name">Grabación de pantalla</string>
+    <string name="notification_channel_description">Notificación persistente mientras SmoothRec está activo.</string>
+    <string name="notification_title">SmoothRec</string>
+    <string name="notification_text_dynamic">Grabando · %1$d×%2$d · %3$d FPS</string>
+    <string name="notification_stop_action">Detener</string>
+    <string name="notification_pause_action">Pausar</string>
+    <string name="notification_resume_action">Reanudar</string>
+    <string name="notification_close_action">Cerrar</string>
+    <string name="notification_session_text">Sesión lista · toca la bolita para grabar</string>
+    <string name="notification_recording_time">Grabando · %1$s</string>
+    <string name="notification_paused_time">En pausa · %1$s</string>
+
+    <string name="overlay_start">Grabar</string>
+    <string name="overlay_pause">Pausar</string>
+    <string name="overlay_minimize">Minimizar</string>
+    <string name="overlay_close">Cerrar</string>
+    <string name="overlay_bubble_description">Controles de SmoothRec</string>
+    <string name="fps_overlay_value">%1$d FPS</string>
+    <string name="fps_overlay_waiting">-- FPS</string>
+    <string name="fps_overlay_paused">PAUSA</string>
+</resources>

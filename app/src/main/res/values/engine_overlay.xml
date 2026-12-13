@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="srBackground" format="color" />
+    <attr name="srNavBarBackground" format="color" />
+
+    <color name="dark_recording_accent">#FFFF5A5F</color>
+    <color name="icon_white">#FFFFFFFF</color>
+    <color name="engine_overlay_dark_background">#FF0D0E14</color>
+    <color name="engine_overlay_light_background">#FFF6F7FB</color>
+    <color name="engine_overlay_dark_navigation">#FF12141D</color>
+    <color name="engine_overlay_light_navigation">#FFFFFFFF</color>
+
+    <style name="Theme.SmoothRec.Dark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/engine_overlay_dark_background</item>
+        <item name="android:statusBarColor">@color/engine_overlay_dark_background</item>
+        <item name="android:navigationBarColor">@color/engine_overlay_dark_navigation</item>
+        <item name="srBackground">@color/engine_overlay_dark_background</item>
+        <item name="srNavBarBackground">@color/engine_overlay_dark_navigation</item>
+    </style>
+
+    <style name="Theme.SmoothRec.Light" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/engine_overlay_light_background</item>
+        <item name="android:statusBarColor">@color/engine_overlay_light_background</item>
+        <item name="android:navigationBarColor">@color/engine_overlay_light_navigation</item>
+        <item name="srBackground">@color/engine_overlay_light_background</item>
+        <item name="srNavBarBackground">@color/engine_overlay_light_navigation</item>
+    </style>
+</resources>

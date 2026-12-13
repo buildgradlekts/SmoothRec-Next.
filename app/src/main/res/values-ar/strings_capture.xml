@@ -1,0 +1,75 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources><string name="profile_light">خفيف</string>
+    <string name="profile_balanced">متوازن</string>
+    <string name="profile_quality">جودة</string>
+    <string name="quality_auto">تلقائي</string>
+    <string name="quality_low">4 Mbps</string>
+    <string name="quality_medium">8 Mbps</string>
+    <string name="quality_high">12 Mbps</string>
+    <string name="quality_ultra">16 Mbps</string>
+    <string name="quality_max">24 Mbps</string>
+    <string name="duration_unlimited">بلا حدود</string>
+    <string name="duration_5m">5 دقائق</string>
+    <string name="duration_15m">15 دقيقة</string>
+    <string name="duration_30m">30 دقيقة</string>
+    <string name="duration_60m">60 دقيقة</string>
+    <string name="duration_limit_reached">تم بلوغ الحد الأقصى للمدة · تم حفظ الفيديو</string>
+    <string name="notification_low_storage">المساحة منخفضة؛ أخلِ مساحة قريباً</string>
+    <string name="notification_thermal_warning">الجهاز ساخن؛ يُنصح بإيقاف التسجيل</string>
+    <string name="notification_storage_stop">المساحة منخفضة جداً؛ أُوقف التسجيل وحُفظ الفيديو</string>
+
+    <string name="resolution_screen">تلقائي</string>
+    <string name="resolution_1080p">1080p</string>
+    <string name="resolution_720p">720p</string>
+    <string name="audio_internal">داخلي</string>
+    <string name="audio_mic">الميكروفون</string>
+    <string name="audio_mixed">داخلي + مايك</string>
+    <string name="channel_mono">أحادي</string>
+    <string name="channel_stereo">ستيريو</string>
+
+    <string name="theme_auto">تلقائي</string>
+    <string name="theme_dark">داكن</string>
+    <string name="theme_light">فاتح</string>
+    <string name="language_auto">تلقائي</string>
+    <string name="language_es">Español</string>
+    <string name="language_en">English</string>
+    <string name="language_zh">中文</string>
+    <string name="language_hi">हिन्दी</string>
+    <string name="language_ar">العربية</string>
+    <string name="audio_fallback_permission">إذن الميكروفون مفقود: سيتم تسجيل الفيديو فقط.</string>
+    <string name="audio_fallback_internal">الصوت الداخلي غير متاح: سيتم تسجيل الفيديو فقط.</string>
+    <string name="audio_fallback_mic">الميكروفون غير متاح: سيتم تسجيل الفيديو فقط.</string>
+    <string name="audio_fallback_mixed">تعذر التقاط مصادر الصوت: فيديو فقط.</string>
+    <string name="audio_fallback_mixed_mic">الصوت الداخلي غير متاح: الميكروفون فقط.</string>
+    <string name="audio_fallback_mixed_internal">الميكروفون غير متاح: الصوت الداخلي فقط.</string>
+    <string name="audio_fallback_encoder">فشل مشفّر الصوت: سيتم تسجيل الفيديو فقط.</string>
+    <string name="audio_fallback_silent">مصدر الصوت المحدد صامت.</string>
+    <string name="audio_internal_silent">الصوت الداخلي محظور أو صامت من التطبيق المصدر.</string>
+    <string name="audio_internal_fallback">الصوت الداخلي صامت: يتم التبديل إلى الميكروفون.</string>
+    <string name="audio_channels_fallback">تم ضبط قنوات الصوت تلقائيًا حسب الجهاز.</string>
+    <string name="fallback_resolution">تم الضبط إلى %1$d×%2$d · %3$d FPS للتوافق.</string>
+    <string name="fallback_framerate">تم الضبط إلى %1$d FPS للتوافق.</string>
+    <string name="recording_saved">تم حفظ التسجيل في Movies/SmoothRec</string>
+    <string name="recording_error">خطأ في التسجيل: %1$s</string>
+
+    <string name="notification_channel_name">تسجيل الشاشة</string>
+    <string name="notification_channel_description">إشعار مستمر أثناء نشاط SmoothRec.</string>
+    <string name="notification_title">SmoothRec</string>
+    <string name="notification_text_dynamic">تسجيل · %1$d×%2$d · %3$d FPS</string>
+    <string name="notification_stop_action">إيقاف</string>
+    <string name="notification_pause_action">إيقاف مؤقت</string>
+    <string name="notification_resume_action">استئناف</string>
+    <string name="notification_close_action">إغلاق</string>
+    <string name="notification_session_text">الجلسة جاهزة · اضغط الفقاعة للتسجيل</string>
+    <string name="notification_recording_time">جارٍ التسجيل · %1$s</string>
+    <string name="notification_paused_time">متوقف مؤقتًا · %1$s</string>
+
+    <string name="overlay_start">تسجيل</string>
+    <string name="overlay_pause">إيقاف مؤقت</string>
+    <string name="overlay_minimize">تصغير</string>
+    <string name="overlay_close">إغلاق</string>
+    <string name="overlay_bubble_description">عناصر تحكم SmoothRec</string>
+    <string name="fps_overlay_value">%1$d FPS</string>
+    <string name="fps_overlay_waiting">-- FPS</string>
+    <string name="fps_overlay_paused">متوقف</string>
+</resources>

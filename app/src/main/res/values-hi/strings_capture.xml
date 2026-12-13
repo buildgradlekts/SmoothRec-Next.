@@ -1,0 +1,75 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources><string name="profile_light">हल्का</string>
+    <string name="profile_balanced">संतुलित</string>
+    <string name="profile_quality">उच्च गुणवत्ता</string>
+    <string name="quality_auto">ऑटो</string>
+    <string name="quality_low">4 Mbps</string>
+    <string name="quality_medium">8 Mbps</string>
+    <string name="quality_high">12 Mbps</string>
+    <string name="quality_ultra">16 Mbps</string>
+    <string name="quality_max">24 Mbps</string>
+    <string name="duration_unlimited">असीमित</string>
+    <string name="duration_5m">5 मिनट</string>
+    <string name="duration_15m">15 मिनट</string>
+    <string name="duration_30m">30 मिनट</string>
+    <string name="duration_60m">60 मिनट</string>
+    <string name="duration_limit_reached">अधिकतम अवधि पूरी · वीडियो सहेजा गया</string>
+    <string name="notification_low_storage">स्टोरेज कम है; जल्द जगह खाली करें</string>
+    <string name="notification_thermal_warning">डिवाइस गर्म है; रिकॉर्डिंग रोकने पर विचार करें</string>
+    <string name="notification_storage_stop">स्टोरेज बहुत कम है; रिकॉर्डिंग रोककर वीडियो सहेजा गया</string>
+
+    <string name="resolution_screen">ऑटो</string>
+    <string name="resolution_1080p">1080p</string>
+    <string name="resolution_720p">720p</string>
+    <string name="audio_internal">आंतरिक</string>
+    <string name="audio_mic">माइक्रोफ़ोन</string>
+    <string name="audio_mixed">आंतरिक + माइक</string>
+    <string name="channel_mono">मोनो</string>
+    <string name="channel_stereo">स्टीरियो</string>
+
+    <string name="theme_auto">ऑटो</string>
+    <string name="theme_dark">डार्क</string>
+    <string name="theme_light">लाइट</string>
+    <string name="language_auto">ऑटो</string>
+    <string name="language_es">Español</string>
+    <string name="language_en">English</string>
+    <string name="language_zh">中文</string>
+    <string name="language_hi">हिन्दी</string>
+    <string name="language_ar">العربية</string>
+    <string name="audio_fallback_permission">माइक अनुमति नहीं: केवल वीडियो रिकॉर्ड होगा।</string>
+    <string name="audio_fallback_internal">आंतरिक ऑडियो उपलब्ध नहीं: केवल वीडियो रिकॉर्ड होगा।</string>
+    <string name="audio_fallback_mic">माइक्रोफ़ोन उपलब्ध नहीं: केवल वीडियो रिकॉर्ड होगा।</string>
+    <string name="audio_fallback_mixed">ऑडियो स्रोत कैप्चर नहीं हो सके: केवल वीडियो।</string>
+    <string name="audio_fallback_mixed_mic">आंतरिक ऑडियो उपलब्ध नहीं: केवल माइक।</string>
+    <string name="audio_fallback_mixed_internal">माइक्रोफ़ोन उपलब्ध नहीं: केवल आंतरिक ऑडियो।</string>
+    <string name="audio_fallback_encoder">ऑडियो एन्कोडर विफल: केवल वीडियो रिकॉर्ड होगा।</string>
+    <string name="audio_fallback_silent">चयनित ऑडियो स्रोत मौन है।</string>
+    <string name="audio_internal_silent">स्रोत ऐप द्वारा आंतरिक ऑडियो अवरुद्ध या मौन है।</string>
+    <string name="audio_internal_fallback">आंतरिक ऑडियो मौन: माइक पर स्विच किया जा रहा है।</string>
+    <string name="audio_channels_fallback">डिवाइस के अनुसार ऑडियो चैनल स्वतः समायोजित किए गए।</string>
+    <string name="fallback_resolution">संगतता के लिए %1$d×%2$d · %3$d FPS पर समायोजित।</string>
+    <string name="fallback_framerate">संगतता के लिए %1$d FPS पर समायोजित।</string>
+    <string name="recording_saved">रिकॉर्डिंग Movies/SmoothRec में सहेजी गई</string>
+    <string name="recording_error">रिकॉर्डिंग त्रुटि: %1$s</string>
+
+    <string name="notification_channel_name">स्क्रीन रिकॉर्डिंग</string>
+    <string name="notification_channel_description">SmoothRec सक्रिय रहने पर स्थायी सूचना।</string>
+    <string name="notification_title">SmoothRec</string>
+    <string name="notification_text_dynamic">रिकॉर्डिंग · %1$d×%2$d · %3$d FPS</string>
+    <string name="notification_stop_action">रोकें</string>
+    <string name="notification_pause_action">पॉज़</string>
+    <string name="notification_resume_action">फिर शुरू</string>
+    <string name="notification_close_action">बंद करें</string>
+    <string name="notification_session_text">सत्र तैयार · रिकॉर्ड करने के लिए बबल टैप करें</string>
+    <string name="notification_recording_time">रिकॉर्डिंग · %1$s</string>
+    <string name="notification_paused_time">पॉज़ · %1$s</string>
+
+    <string name="overlay_start">रिकॉर्ड</string>
+    <string name="overlay_pause">पॉज़</string>
+    <string name="overlay_minimize">छोटा करें</string>
+    <string name="overlay_close">बंद करें</string>
+    <string name="overlay_bubble_description">SmoothRec नियंत्रण</string>
+    <string name="fps_overlay_value">%1$d FPS</string>
+    <string name="fps_overlay_waiting">-- FPS</string>
+    <string name="fps_overlay_paused">रुका हुआ</string>
+</resources>
