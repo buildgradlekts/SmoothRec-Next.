@@ -18,7 +18,7 @@
     <string name="notification_thermal_warning">El dispositivo está caliente; considera detener la grabación</string>
     <string name="notification_storage_stop">Espacio crítico: se detuvo la grabación y se guardó el vídeo</string>
 
-    <string name="resolution_screen">Auto</string>
+    <string name="resolution_screen">Pantalla</string>
     <string name="resolution_1080p">1080p</string>
     <string name="resolution_720p">720p</string>
     <string name="audio_internal">Interno</string>

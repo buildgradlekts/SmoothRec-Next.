@@ -3,7 +3,7 @@
     <string-array name="resolution_options">
         <item>1080p</item>
         <item>720p</item>
-        <item>Screen</item>
+        <item>@string/resolution_screen</item>
     </string-array>
     <string-array name="fps_options">
         <item>30 FPS</item>

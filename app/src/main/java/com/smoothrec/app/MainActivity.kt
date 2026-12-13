@@ -242,7 +242,7 @@ class MainActivity : Activity() {
     }
 
     private fun currentCaptureSettings() = CaptureSettingsSelection(
-        resolution = currentResolutionSelection(),
+        resolution = currentResolutionKey(),
         fps = preferences.getString(KEY_FPS, DEFAULT_FPS).orEmpty(),
         quality = preferences.getString(KEY_QUALITY, DEFAULT_QUALITY).orEmpty(),
         audioSource = preferences.getString(KEY_AUDIO_SOURCE, DEFAULT_AUDIO_SOURCE).orEmpty(),
@@ -635,7 +635,7 @@ class MainActivity : Activity() {
                 getString(R.string.capture_metric_unavailable)
             }
         } else {
-            currentResolutionSelection()
+            currentResolutionLabel()
         }
         val actualFps = if (telemetry != null) {
             if (telemetry.effectiveFps > 0) {
@@ -825,7 +825,7 @@ class MainActivity : Activity() {
 
     private fun settingOption(row: SettingRow): View {
         val storedValue = if (row.preferenceKey == KEY_RESOLUTION) {
-            currentResolutionSelection()
+            currentResolutionLabel()
         } else {
             preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
         }
@@ -1419,19 +1419,32 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun currentResolutionSelection(): String {
+    private fun currentResolutionKey(): String {
         val stored = preferences.getString(KEY_RESOLUTION, DEFAULT_RESOLUTION)
-        val normalized = when (stored) {
-            "1080p" -> "1080p"
-            "720p" -> "720p"
-            "Screen" -> "Screen"
-            "1440p", "2160p", "original" -> "Screen"
+        val normalized = when {
+            stored == "1080p" -> "1080p"
+            stored == "720p" -> "720p"
+            stored == RESOLUTION_SCREEN ||
+                stored == "Screen" ||
+                stored == "1440p" ||
+                stored == "2160p" ||
+                stored == "original" ||
+                stored == getString(R.string.resolution_screen) -> RESOLUTION_SCREEN
             else -> DEFAULT_RESOLUTION
         }
         if (stored != normalized) {
             preferences.edit().putString(KEY_RESOLUTION, normalized).apply()
         }
         return normalized
+    }
+
+    private fun currentResolutionLabel(): String {
+        val key = currentResolutionKey()
+        return if (key == RESOLUTION_SCREEN) {
+            getString(R.string.resolution_screen)
+        } else {
+            key
+        }
     }
 
     private fun captureIsActive(): Boolean = captureSnapshot.state in setOf(
@@ -1709,6 +1722,22 @@ class MainActivity : Activity() {
         ) { choice ->
             if (row.preferenceKey == KEY_THEME) {
                 handleThemeSelection(choice)
+            } else if (row.preferenceKey == KEY_RESOLUTION) {
+                val resolutionKey = when {
+                    choice == "1080p" -> "1080p"
+                    choice == "720p" -> "720p"
+                    choice == getString(R.string.resolution_screen) -> RESOLUTION_SCREEN
+                    else -> {
+                        Toast.makeText(
+                            this,
+                            R.string.capture_settings_invalid,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@showOptions
+                    }
+                }
+                preferences.edit().putString(KEY_RESOLUTION, resolutionKey).apply()
+                showPage(Page.SETTINGS, animate = false)
             } else {
                 preferences.edit().putString(row.preferenceKey, choice).apply()
                 showPage(Page.SETTINGS, animate = false)
@@ -1750,6 +1779,7 @@ class MainActivity : Activity() {
         private const val KEY_OVERLAY_PERMISSION_PROMPTED = "overlay_permission_prompted"
 
         private const val DEFAULT_RESOLUTION = "1080p"
+        private const val RESOLUTION_SCREEN = "screen"
         private const val DEFAULT_FPS = "30 FPS"
         private const val DEFAULT_QUALITY = "Balanced"
         private const val DEFAULT_AUDIO_SOURCE = "Microphone"

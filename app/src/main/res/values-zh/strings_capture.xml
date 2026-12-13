@@ -18,7 +18,7 @@
     <string name="notification_thermal_warning">设备温度较高，请考虑停止录制</string>
     <string name="notification_storage_stop">存储空间不足，录制已停止并保存视频</string>
 
-    <string name="resolution_screen">自动</string>
+    <string name="resolution_screen">屏幕</string>
     <string name="resolution_1080p">1080p</string>
     <string name="resolution_720p">720p</string>
     <string name="audio_internal">内部音频</string>

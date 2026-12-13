@@ -18,7 +18,7 @@
     <string name="notification_thermal_warning">डिवाइस गर्म है; रिकॉर्डिंग रोकने पर विचार करें</string>
     <string name="notification_storage_stop">स्टोरेज बहुत कम है; रिकॉर्डिंग रोककर वीडियो सहेजा गया</string>
 
-    <string name="resolution_screen">ऑटो</string>
+    <string name="resolution_screen">स्क्रीन</string>
     <string name="resolution_1080p">1080p</string>
     <string name="resolution_720p">720p</string>
     <string name="audio_internal">आंतरिक</string>

@@ -18,7 +18,7 @@
     <string name="notification_thermal_warning">الجهاز ساخن؛ يُنصح بإيقاف التسجيل</string>
     <string name="notification_storage_stop">المساحة منخفضة جداً؛ أُوقف التسجيل وحُفظ الفيديو</string>
 
-    <string name="resolution_screen">تلقائي</string>
+    <string name="resolution_screen">الشاشة</string>
     <string name="resolution_1080p">1080p</string>
     <string name="resolution_720p">720p</string>
     <string name="audio_internal">داخلي</string>

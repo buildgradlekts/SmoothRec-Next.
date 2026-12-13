@@ -23,7 +23,7 @@
     <string name="notification_thermal_warning">Device is hot; consider stopping the recording</string>
     <string name="notification_storage_stop">Storage is critically low; recording stopped and video saved</string>
 
-    <string name="resolution_screen">Auto</string>
+    <string name="resolution_screen">Screen</string>
     <string name="resolution_1080p">1080p</string>
     <string name="resolution_720p">720p</string>
     <string name="audio_internal">Internal</string>

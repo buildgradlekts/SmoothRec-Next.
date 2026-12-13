@@ -32,10 +32,14 @@ internal sealed interface CaptureSettingsAdaptation {
 
 internal object CaptureSettingsAdapter {
     fun adapt(context: Context, selection: CaptureSettingsSelection): CaptureSettingsAdaptation {
-        val resolution = when (selection.resolution) {
-            "720p" -> ResolutionOption.P720
-            "1080p" -> ResolutionOption.P1080
-            "Screen" -> ResolutionOption.SCREEN
+        val resolution = when {
+            selection.resolution == "720p" -> ResolutionOption.P720
+            selection.resolution == "1080p" -> ResolutionOption.P1080
+            selection.resolution == "screen" ||
+                selection.resolution == "Screen" ||
+                selection.resolution == context.getString(R.string.resolution_screen) -> {
+                ResolutionOption.SCREEN
+            }
             else -> return CaptureSettingsAdaptation.Unsupported(
                 context.getString(R.string.capture_settings_invalid),
             )
