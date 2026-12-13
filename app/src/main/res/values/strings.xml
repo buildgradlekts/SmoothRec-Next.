@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SmoothRec</string>
+    <string name="welcome_title">SmoothRec</string>
+    <string name="welcome_message">Your recording app is ready to get started.</string>
+</resources>
