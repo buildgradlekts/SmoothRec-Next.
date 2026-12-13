@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.ActivityNotFoundException
+import android.content.ContentObserver
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -21,13 +22,16 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -36,7 +40,15 @@ import com.smoothrec.app.integration.CaptureGateway
 import com.smoothrec.app.integration.CaptureSettingsAdapter
 import com.smoothrec.app.integration.CaptureSettingsAdaptation
 import com.smoothrec.app.integration.CaptureSettingsSelection
+import com.smoothrec.app.library.RecordingLibrary
+import com.smoothrec.app.recording.AppLanguageOption
+import com.smoothrec.app.recording.RecordingPreferences
+import com.smoothrec.app.ui.LocaleHelper
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private enum class Page {
@@ -45,6 +57,9 @@ class MainActivity : Activity() {
         LIBRARY,
         GAMING_MONITOR,
         GAMING_SETTINGS,
+        WELCOME,
+        CREDITS,
+        UPDATER,
     }
 
     private enum class GamingMetric {
@@ -73,6 +88,23 @@ class MainActivity : Activity() {
     private var pendingProjectionRationale = false
     private var pendingOverlayRationale = false
     private var activityStarted = false
+    private var libraryObserverRegistered = false
+    private var libraryLoadGeneration = 0
+    private var welcomeReturnsToSettings = false
+    private var libraryContainer: LinearLayout? = null
+    private var libraryVideos: List<RecordingLibrary.Video> = emptyList()
+    private var libraryLoading = false
+    private var libraryError: String? = null
+    private val libraryCards = LinkedHashMap<Uri, View>()
+    private val libraryThumbnails = LinkedHashMap<Uri, ImageView>()
+    private val loadingThumbnailUris = mutableSetOf<Uri>()
+    private val loadedThumbnailUris = mutableSetOf<Uri>()
+    private val libraryExecutor: ExecutorService = Executors.newFixedThreadPool(2)
+    private val libraryObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            if (page == Page.LIBRARY) refreshLibrary()
+        }
+    }
     private var systemThermalStatus: Int? = null
     private var lastGamingMetricsUpdateMs = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -89,6 +121,10 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferences = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
@@ -100,12 +136,15 @@ class MainActivity : Activity() {
             savedInstanceState?.getBoolean(STATE_PENDING_PROJECTION_RATIONALE) == true
         pendingOverlayRationale =
             savedInstanceState?.getBoolean(STATE_PENDING_OVERLAY_RATIONALE) == true
+        welcomeReturnsToSettings =
+            savedInstanceState?.getBoolean(STATE_WELCOME_RETURNS_TO_SETTINGS) == true
         CaptureGateway.initialize(this)
         captureSnapshot = CaptureGateway.currentSnapshot()
         palette = currentPalette()
         applySystemBars()
 
         val root = FrameLayout(this)
+        root.layoutDirection = View.LAYOUT_DIRECTION_LOCALE
         backdrop = LiquidBackdropView(this, palette)
         applyVisualEffects()
         root.addView(
@@ -117,6 +156,7 @@ class MainActivity : Activity() {
         )
 
         pageHost = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
             clipChildren = false
             clipToPadding = false
             setOnApplyWindowInsetsListener { view, insets ->
@@ -159,7 +199,11 @@ class MainActivity : Activity() {
         page = savedInstanceState
             ?.getString(STATE_PAGE)
             ?.let { runCatching { Page.valueOf(it) }.getOrNull() }
-            ?: Page.HOME
+            ?: if (preferences.getBoolean(KEY_WELCOME_COMPLETED, false)) {
+                Page.HOME
+            } else {
+                Page.WELCOME
+            }
         showPage(page, animate = false)
         when {
             pendingPermissionRationale -> mainHandler.post { requestCapturePermissions() }
@@ -172,6 +216,7 @@ class MainActivity : Activity() {
         super.onStart()
         activityStarted = true
         captureObserverId = CaptureGateway.observe(::onCaptureSnapshot)
+        registerLibraryObserver()
         startGamingMonitorRefresh()
     }
 
@@ -180,11 +225,13 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(gamingMonitorRefresh)
         captureObserverId?.let(CaptureGateway::removeObserver)
         captureObserverId = null
+        unregisterLibraryObserver()
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        if (page == Page.LIBRARY) refreshLibrary()
         if (pendingProjectionAfterOverlaySettings) {
             pendingProjectionAfterOverlaySettings = false
             requestScreenCapture()
@@ -197,7 +244,14 @@ class MainActivity : Activity() {
         outState.putBoolean(STATE_PENDING_PERMISSION_RATIONALE, pendingPermissionRationale)
         outState.putBoolean(STATE_PENDING_PROJECTION_RATIONALE, pendingProjectionRationale)
         outState.putBoolean(STATE_PENDING_OVERLAY_RATIONALE, pendingOverlayRationale)
+        outState.putBoolean(STATE_WELCOME_RETURNS_TO_SETTINGS, welcomeReturnsToSettings)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        libraryLoadGeneration += 1
+        libraryExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     @Deprecated("Use Activity Result APIs when a dependency-free contract is available.")
@@ -269,7 +323,7 @@ class MainActivity : Activity() {
         channels = currentAudioChannelsKey(),
         microphoneEnabled = preferences.getBoolean(KEY_MICROPHONE, true),
         watermarkEnabled = preferences.getBoolean(KEY_WATERMARK, false),
-        theme = preferences.getString(KEY_THEME, THEME_SYSTEM).orEmpty(),
+        theme = currentThemeKey(),
     )
 
     private fun onRecordButtonPressed() {
@@ -503,15 +557,23 @@ class MainActivity : Activity() {
         when (page) {
             Page.HOME -> super.onBackPressed()
             Page.GAMING_SETTINGS -> showPage(Page.GAMING_MONITOR, animate = true)
+            Page.WELCOME -> if (welcomeReturnsToSettings) {
+                showPage(Page.SETTINGS, animate = true)
+            } else {
+                super.onBackPressed()
+            }
             Page.GAMING_MONITOR,
             Page.SETTINGS,
             Page.LIBRARY,
+            Page.CREDITS,
+            Page.UPDATER,
             -> showPage(Page.HOME, animate = true)
         }
     }
 
     private fun showPage(target: Page, animate: Boolean) {
         page = target
+        if (target != Page.LIBRARY) libraryContainer = null
         if (target == Page.GAMING_MONITOR) lastGamingMetricsUpdateMs = 0L
         mainHandler.removeCallbacks(gamingMonitorRefresh)
         if (target == Page.GAMING_MONITOR) startGamingMonitorRefresh()
@@ -520,6 +582,7 @@ class MainActivity : Activity() {
         gamingEffectiveStateLabels.clear()
         gamingEffectLabels.clear()
         val scrollView = ScrollView(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
             isFillViewport = true
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -546,6 +609,9 @@ class MainActivity : Activity() {
             Page.LIBRARY -> buildLibrary(content)
             Page.GAMING_MONITOR -> buildGamingMonitor(content)
             Page.GAMING_SETTINGS -> buildGamingSettings(content)
+            Page.WELCOME -> buildWelcome(content)
+            Page.CREDITS -> buildCredits(content)
+            Page.UPDATER -> buildUpdater(content)
         }
 
         val oldPages = (0 until pageHost.childCount).map(pageHost::getChildAt)
@@ -556,6 +622,16 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        if (target == Page.LIBRARY) {
+            scrollView.setOnScrollChangeListener { view, _, _, _, _ ->
+                if (view is ScrollView && !isFinishing && !isDestroyed) {
+                    loadVisibleThumbnails(view)
+                }
+            }
+            scrollView.post {
+                if (!isFinishing && !isDestroyed) loadVisibleThumbnails(scrollView)
+            }
+        }
 
         if (animate && animationsAllowed()) {
             scrollView.alpha = 0f
@@ -608,6 +684,9 @@ class MainActivity : Activity() {
             Page.LIBRARY -> getString(R.string.library_title)
             Page.GAMING_MONITOR -> getString(R.string.gaming_monitor_title)
             Page.GAMING_SETTINGS -> getString(R.string.gaming_settings_title)
+            Page.WELCOME -> getString(R.string.welcome_title)
+            Page.CREDITS -> getString(R.string.credits_title)
+            Page.UPDATER -> getString(R.string.updater_title)
         }
         val subtitle = when (target) {
             Page.HOME -> getString(R.string.brand_subtitle)
@@ -615,6 +694,9 @@ class MainActivity : Activity() {
             Page.LIBRARY -> getString(R.string.library_subtitle)
             Page.GAMING_MONITOR -> getString(R.string.gaming_monitor_subtitle)
             Page.GAMING_SETTINGS -> getString(R.string.gaming_settings_subtitle)
+            Page.WELCOME -> getString(R.string.welcome_subtitle)
+            Page.CREDITS -> getString(R.string.credits_subtitle)
+            Page.UPDATER -> getString(R.string.updater_subtitle)
         }
         titleBlock.addView(label(title, 18f, palette.textPrimary, bold = true))
         titleBlock.addView(space(2))
@@ -627,6 +709,8 @@ class MainActivity : Activity() {
         val isHome = target == Page.HOME
         val backTarget = when (target) {
             Page.GAMING_SETTINGS -> Page.GAMING_MONITOR
+            Page.CREDITS, Page.UPDATER -> Page.SETTINGS
+            Page.WELCOME -> if (welcomeReturnsToSettings) Page.SETTINGS else Page.HOME
             Page.HOME -> Page.HOME
             else -> Page.HOME
         }
@@ -881,8 +965,46 @@ class MainActivity : Activity() {
                     R.array.theme_options,
                     THEME_SYSTEM,
                 ),
+                SettingRow(
+                    GlassIcon.BRAND,
+                    getString(R.string.language),
+                    getString(R.string.language_description),
+                    KEY_LANGUAGE,
+                    0,
+                    LANGUAGE_AUTO,
+                ),
             ),
             addWatermarkToggle = true,
+        )
+        parent.addView(space(14))
+        parent.addView(
+            actionPanel(
+                GlassIcon.SPARKLE,
+                getString(R.string.welcome_revisit_title),
+                getString(R.string.welcome_revisit_subtitle),
+            ) {
+                welcomeReturnsToSettings = true
+                showPage(Page.WELCOME, animate = true)
+            },
+            matchWidth(),
+        )
+        parent.addView(space(10))
+        parent.addView(
+            actionPanel(
+                GlassIcon.BRAND,
+                getString(R.string.credits_title),
+                getString(R.string.credits_subtitle),
+            ) { showPage(Page.CREDITS, animate = true) },
+            matchWidth(),
+        )
+        parent.addView(space(10))
+        parent.addView(
+            actionPanel(
+                GlassIcon.SETTINGS,
+                getString(R.string.updater_title),
+                getString(R.string.updater_subtitle),
+            ) { showPage(Page.UPDATER, animate = true) },
+            matchWidth(),
         )
     }
 
@@ -938,14 +1060,13 @@ class MainActivity : Activity() {
         val storedValue = when (row.preferenceKey) {
             KEY_RESOLUTION -> currentResolutionLabel()
             KEY_AUDIO_CHANNELS -> currentAudioChannelsLabel()
+            KEY_LANGUAGE -> currentLanguageLabel()
+            KEY_AUDIO_SOURCE -> currentAudioSourceLabel()
+            KEY_QUALITY -> currentQualityLabel()
+            KEY_THEME -> currentThemeLabel()
             else -> preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
         }
-        val selected = when {
-            row.preferenceKey != KEY_THEME -> storedValue
-            storedValue == THEME_LIGHT -> THEME_CLEAR
-            storedValue == THEME_DARK -> THEME_SHADOW
-            else -> storedValue
-        }
+        val selected = storedValue
         val container = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
@@ -1021,46 +1142,578 @@ class MainActivity : Activity() {
     }
 
     private fun buildLibrary(parent: LinearLayout) {
-        val panel = glassPanel(radius = 28, elevation = 8)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(22.dp, 34.dp, 22.dp, 34.dp)
-        }
-        val icon = FrameLayout(this).apply {
-            background = GlassSkin.surface(this@MainActivity, palette, 24, highlighted = true)
-            elevation = 8.dp.toFloat()
-        }
-        icon.addView(
-            GlassIconView(this, GlassIcon.LIBRARY, palette),
-            FrameLayout.LayoutParams(34.dp, 34.dp, Gravity.CENTER),
-        )
-        content.addView(icon, LinearLayout.LayoutParams(76.dp, 76.dp))
-        content.addView(space(22))
-        content.addView(
-            label(getString(R.string.library_empty_title), 20f, palette.textPrimary, bold = true)
-                .apply { gravity = Gravity.CENTER },
-        )
-        content.addView(space(8))
-        content.addView(
-            label(
-                getString(R.string.library_empty_message),
-                14f,
-                palette.textSecondary,
-                centered = true,
-            ),
-        )
-        panel.addView(content)
-        parent.addView(panel, matchWidth())
-        parent.addView(space(18))
         parent.addView(
             label(
-                getString(R.string.library_preview_note),
-                12f,
+                getString(R.string.library_location),
+                13f,
                 palette.textSecondary,
-                centered = true,
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(12))
+        val refresh = actionPanel(
+            GlassIcon.LIBRARY,
+            getString(R.string.library_refresh),
+            getString(R.string.library_refresh_subtitle),
+        ) { refreshLibrary() }
+        parent.addView(refresh, matchWidth())
+        parent.addView(space(14))
+        libraryContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        parent.addView(libraryContainer, matchWidth())
+        refreshLibrary()
+    }
+
+    private fun registerLibraryObserver() {
+        if (libraryObserverRegistered) return
+        contentResolver.registerContentObserver(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            true,
+            libraryObserver,
+        )
+        libraryObserverRegistered = true
+    }
+
+    private fun unregisterLibraryObserver() {
+        if (!libraryObserverRegistered) return
+        contentResolver.unregisterContentObserver(libraryObserver)
+        libraryObserverRegistered = false
+    }
+
+    private fun refreshLibrary() {
+        if (page != Page.LIBRARY) return
+        val container = libraryContainer ?: return
+        val generation = ++libraryLoadGeneration
+        libraryLoading = true
+        libraryError = null
+        loadingThumbnailUris.clear()
+        loadedThumbnailUris.clear()
+        libraryCards.clear()
+        libraryThumbnails.clear()
+        renderLibrary()
+        libraryExecutor.execute {
+            val result = runCatching { RecordingLibrary.query(applicationContext) }
+            mainHandler.post {
+                if (generation != libraryLoadGeneration || page != Page.LIBRARY ||
+                    isFinishing || isDestroyed
+                ) {
+                    return@post
+                }
+                libraryLoading = false
+                result.onSuccess {
+                    libraryVideos = it
+                    libraryError = null
+                }.onFailure { error ->
+                    Log.e(TAG, "Could not query the recording library", error)
+                    libraryVideos = emptyList()
+                    libraryError = getString(R.string.library_unknown_error)
+                }
+                if (libraryContainer === container) {
+                    renderLibrary()
+                    pageHost.post {
+                        if (!isFinishing && !isDestroyed) {
+                            (pageHost.getChildAt(pageHost.childCount - 1) as? ScrollView)
+                                ?.let(::loadVisibleThumbnails)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderLibrary() {
+        val container = libraryContainer ?: return
+        container.removeAllViews()
+        when {
+            libraryLoading -> {
+                container.addView(
+                    infoPanel(
+                        GlassIcon.LIBRARY,
+                        getString(R.string.library_loading),
+                        getString(R.string.library_loading_description),
+                    ),
+                    matchWidth(),
+                )
+            }
+            libraryError != null -> {
+                container.addView(
+                    infoPanel(
+                        GlassIcon.LIBRARY,
+                        getString(R.string.library_load_error),
+                        libraryError.orEmpty(),
+                    ),
+                    matchWidth(),
+                )
+            }
+            libraryVideos.isEmpty() -> {
+                container.addView(
+                    infoPanel(
+                        GlassIcon.LIBRARY,
+                        getString(R.string.library_empty_title),
+                        getString(R.string.library_empty_message),
+                    ),
+                    matchWidth(),
+                )
+            }
+            else -> libraryVideos.forEach { video ->
+                val card = recordingCard(video)
+                libraryCards[video.uri] = card
+                container.addView(card, matchWidth())
+                container.addView(space(12))
+            }
+        }
+    }
+
+    private fun recordingCard(video: RecordingLibrary.Video): View {
+        val panel = glassPanel(radius = 22, elevation = 5)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14.dp, 14.dp, 14.dp, 14.dp)
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.library_play, video.name)
+            setOnClickListener { playRecording(video) }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val thumbnail = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GlassSkin.surface(this@MainActivity, palette, 14, highlighted = true)
+            contentDescription = getString(R.string.library_thumbnail, video.name)
+        }
+        row.addView(thumbnail, LinearLayout.LayoutParams(112.dp, 78.dp))
+        libraryThumbnails[video.uri] = thumbnail
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp, 0, 0, 0)
+        }
+        details.addView(
+            label(video.name, 14f, palette.textPrimary, bold = true).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            },
+        )
+        details.addView(space(6))
+        val dimensions = if (video.width > 0 && video.height > 0) {
+            "${video.width}×${video.height}"
+        } else {
+            getString(R.string.capture_metric_unavailable)
+        }
+        details.addView(
+            label(
+                getString(
+                    R.string.library_video_details,
+                    formatDuration(video.durationMs),
+                    dimensions,
+                    formatRecordingDate(video.dateAddedSeconds),
+                ),
+                11f,
+                palette.textSecondary,
             ),
         )
+        row.addView(
+            details,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        body.addView(row)
+        body.addView(space(12))
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        actions.addView(smallAction(R.string.library_play_action) { playRecording(video) })
+        actions.addView(spaceHorizontal(8))
+        actions.addView(smallAction(R.string.library_share_action) { shareRecording(video) })
+        actions.addView(spaceHorizontal(8))
+        actions.addView(smallAction(R.string.library_delete_action) { confirmDelete(video) })
+        body.addView(actions)
+        panel.addView(body)
+        return panel
+    }
+
+    private fun loadVisibleThumbnails(scrollView: ScrollView) {
+        val container = libraryContainer ?: return
+        val viewportTop = scrollView.scrollY - 240.dp
+        val viewportBottom = scrollView.scrollY + scrollView.height + 240.dp
+        val generation = libraryLoadGeneration
+        libraryCards.forEach { (uri, card) ->
+            val top = container.top + card.top
+            val bottom = top + card.height
+            val isVisible = bottom >= viewportTop && top <= viewportBottom
+            val image = libraryThumbnails[uri] ?: return@forEach
+            if (!isVisible) {
+                if (loadedThumbnailUris.remove(uri)) image.setImageDrawable(null)
+                return@forEach
+            }
+            if (uri in loadingThumbnailUris || uri in loadedThumbnailUris) return@forEach
+            loadingThumbnailUris.add(uri)
+            libraryExecutor.execute {
+                val bitmap = runCatching {
+                    RecordingLibrary.thumbnail(applicationContext, uri)
+                }.getOrNull()
+                mainHandler.post {
+                    if (generation != libraryLoadGeneration || isFinishing || isDestroyed) {
+                        bitmap?.recycle()
+                        return@post
+                    }
+                    loadingThumbnailUris.remove(uri)
+                    val currentScroll = pageHost.getChildAt(pageHost.childCount - 1) as? ScrollView
+                    val currentCard = libraryCards[uri]
+                    val stillVisible = currentScroll != null && currentCard != null &&
+                        container.top + currentCard.top + currentCard.height >=
+                        currentScroll.scrollY - 240.dp &&
+                        container.top + currentCard.top <=
+                        currentScroll.scrollY + currentScroll.height + 240.dp
+                    if (libraryThumbnails[uri] === image &&
+                        image.isAttachedToWindow &&
+                        page == Page.LIBRARY &&
+                        stillVisible
+                    ) {
+                        if (bitmap != null) image.setImageBitmap(bitmap)
+                        loadedThumbnailUris.add(uri)
+                    } else {
+                        bitmap?.recycle()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun smallAction(titleRes: Int, action: () -> Unit): TextView =
+        label(getString(titleRes), 12f, palette.accent, bold = true).apply {
+            background = GlassSkin.clickableSurface(this@MainActivity, palette, 14)
+            setPadding(12.dp, 10.dp, 12.dp, 10.dp)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+
+    private fun playRecording(video: RecordingLibrary.Video) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(video.uri, video.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.library_no_player, Toast.LENGTH_LONG).show()
+        } catch (exception: SecurityException) {
+            showLibraryError(exception)
+        }
+    }
+
+    private fun shareRecording(video: RecordingLibrary.Video) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, video.uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(send, getString(R.string.library_share_title)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.external_link_unavailable, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun confirmDelete(video: RecordingLibrary.Video) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.library_delete_title)
+            .setMessage(getString(R.string.library_delete_message, video.name))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.library_delete_action) { _, _ ->
+                libraryExecutor.execute {
+                    val result = runCatching { RecordingLibrary.delete(applicationContext, video) }
+                    mainHandler.post {
+                        if (isFinishing || isDestroyed) return@post
+                        result.onSuccess { deleted ->
+                            if (deleted) refreshLibrary()
+                            else Toast.makeText(
+                                this,
+                                R.string.library_delete_failed,
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }.onFailure(::showLibraryError)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showLibraryError(error: Throwable) {
+        if (isFinishing || isDestroyed) return
+        Log.e(TAG, "Recording library operation failed", error)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.library_operation_error)
+            .setMessage(R.string.library_unknown_error)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun formatDuration(durationMs: Long): String {
+        val totalSeconds = durationMs / 1000L
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.getDefault(), "%d:%02d", minutes, seconds)
+        }
+    }
+
+    private fun formatRecordingDate(seconds: Long): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(seconds * 1000L))
+
+    private fun spaceHorizontal(width: Int): View =
+        View(this).apply { layoutParams = LinearLayout.LayoutParams(width.dp, 1) }
+
+    private fun buildWelcome(parent: LinearLayout) {
+        parent.addView(
+            infoPanel(
+                GlassIcon.BRAND,
+                getString(R.string.welcome_message_title),
+                getString(R.string.welcome_message),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(14))
+        listOf(
+            R.string.welcome_recording to R.string.welcome_recording_text,
+            R.string.welcome_video_settings to R.string.welcome_video_settings_text,
+            R.string.welcome_audio to R.string.welcome_audio_text,
+            R.string.welcome_projection to R.string.welcome_projection_text,
+            R.string.welcome_optional_permissions to R.string.welcome_optional_permissions_text,
+        ).forEach { message ->
+            parent.addView(
+                infoPanel(GlassIcon.SPARKLE, getString(message.first), getString(message.second)),
+                matchWidth(),
+            )
+            parent.addView(space(10))
+        }
+        parent.addView(
+            actionPanel(
+                GlassIcon.RECORD,
+                getString(R.string.welcome_continue),
+                getString(R.string.welcome_continue_subtitle),
+            ) {
+                preferences.edit().putBoolean(KEY_WELCOME_COMPLETED, true).apply()
+                if (welcomeReturnsToSettings) {
+                    welcomeReturnsToSettings = false
+                    showPage(Page.SETTINGS, animate = true)
+                } else {
+                    showPage(Page.HOME, animate = true)
+                }
+            },
+            matchWidth(),
+        )
+    }
+
+    private fun buildCredits(parent: LinearLayout) {
+        parent.addView(
+            infoPanel(
+                GlassIcon.BRAND,
+                getString(R.string.credits_creator_title),
+                getString(R.string.credits_creator_name),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(10))
+        parent.addView(
+            infoPanel(
+                GlassIcon.SPARKLE,
+                getString(R.string.credits_ai_title),
+                getString(R.string.credits_ai_name),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(10))
+        parent.addView(
+            infoPanel(
+                GlassIcon.SETTINGS,
+                getString(R.string.credits_technical_title),
+                getString(R.string.credits_technical_name),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(18))
+        parent.addView(externalLinkPanel(
+            getString(R.string.credits_instagram),
+            "keinerxzv_",
+            "https://www.instagram.com/keinerxzv_/",
+        ), matchWidth())
+        parent.addView(space(10))
+        parent.addView(externalLinkPanel(
+            getString(R.string.credits_tiktok),
+            "@keinerxzv",
+            "https://www.tiktok.com/@keinerxzv",
+        ), matchWidth())
+        parent.addView(space(10))
+        val github = actionPanel(
+            GlassIcon.SETTINGS,
+            getString(R.string.credits_github),
+            getString(R.string.credits_github_unconfirmed),
+        ) {}
+        github.isEnabled = false
+        github.alpha = 0.55f
+        parent.addView(github, matchWidth())
+    }
+
+    private fun externalLinkPanel(title: String, handle: String, url: String): View =
+        actionPanel(GlassIcon.BRAND, title, handle) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.external_link_unavailable, Toast.LENGTH_LONG).show()
+            }
+        }
+
+    private fun buildUpdater(parent: LinearLayout) {
+        val packageInfo = packageManager.getPackageInfo(packageName, 0)
+        val currentVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            "${packageInfo.versionName} (${packageInfo.longVersionCode})"
+        } else {
+            @Suppress("DEPRECATION")
+            "${packageInfo.versionName} (${packageInfo.versionCode})"
+        }
+        parent.addView(
+            infoPanel(
+                GlassIcon.SETTINGS,
+                getString(R.string.updater_status_disabled),
+                getString(R.string.updater_disabled_reason),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(14))
+        parent.addView(
+            infoPanel(
+                GlassIcon.FPS,
+                getString(R.string.updater_installed_version),
+                currentVersion,
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(10))
+        parent.addView(
+            infoPanel(
+                GlassIcon.FPS,
+                getString(R.string.updater_available_version),
+                getString(R.string.capture_metric_unavailable),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(10))
+        parent.addView(
+            infoPanel(
+                GlassIcon.LIBRARY,
+                getString(R.string.updater_release_notes),
+                getString(R.string.updater_release_notes_unavailable),
+            ),
+            matchWidth(),
+        )
+        parent.addView(space(14))
+        parent.addView(
+            infoPanel(
+                GlassIcon.SPARKLE,
+                getString(R.string.updater_requirements_title),
+                getString(R.string.updater_requirements),
+            ),
+            matchWidth(),
+        )
+    }
+
+    private fun languageChoices(): List<String> = listOf(
+        getString(R.string.language_auto),
+        getString(R.string.language_es),
+        getString(R.string.language_en),
+        getString(R.string.language_zh),
+        getString(R.string.language_hi),
+        getString(R.string.language_ar),
+    )
+
+    private fun currentLanguageLabel(): String {
+        val selected = RecordingPreferences.load(this).language
+        return when (selected) {
+            AppLanguageOption.AUTO -> getString(R.string.language_auto)
+            AppLanguageOption.SPANISH -> getString(R.string.language_es)
+            AppLanguageOption.ENGLISH -> getString(R.string.language_en)
+            AppLanguageOption.CHINESE -> getString(R.string.language_zh)
+            AppLanguageOption.HINDI -> getString(R.string.language_hi)
+            AppLanguageOption.ARABIC -> getString(R.string.language_ar)
+        }
+    }
+
+    private fun languageKeyForLabel(label: String): String? = when (label) {
+        getString(R.string.language_auto) -> AppLanguageOption.AUTO.key
+        getString(R.string.language_es) -> AppLanguageOption.SPANISH.key
+        getString(R.string.language_en) -> AppLanguageOption.ENGLISH.key
+        getString(R.string.language_zh) -> AppLanguageOption.CHINESE.key
+        getString(R.string.language_hi) -> AppLanguageOption.HINDI.key
+        getString(R.string.language_ar) -> AppLanguageOption.ARABIC.key
+        else -> null
+    }
+
+    private fun currentThemeLabel(): String {
+        val resource = when (currentThemeKey()) {
+            THEME_CLEAR -> R.string.theme_clear_option
+            THEME_SHADOW -> R.string.theme_shadow_option
+            else -> R.string.theme_system_option
+        }
+        return getString(resource)
+    }
+
+    private fun currentThemeKey(): String {
+        val stored = preferences.getString(KEY_THEME, THEME_SYSTEM)
+        return when (stored) {
+            THEME_CLEAR, THEME_LIGHT -> THEME_CLEAR
+            THEME_SHADOW, THEME_DARK -> THEME_SHADOW
+            else -> THEME_SYSTEM
+        }
+    }
+
+    private fun themeKeyForLabel(label: String): String? = when (label) {
+        getString(R.string.theme_system_option) -> THEME_SYSTEM
+        getString(R.string.theme_clear_option) -> THEME_CLEAR
+        getString(R.string.theme_shadow_option) -> THEME_SHADOW
+        else -> null
+    }
+
+    private fun currentAudioSourceLabel(): String {
+        val stored = preferences.getString(KEY_AUDIO_SOURCE, DEFAULT_AUDIO_SOURCE)
+        val resource = when (stored) {
+            "Device audio", "internal" -> R.string.audio_source_internal_option
+            "Device audio + microphone", "mixed" -> R.string.audio_source_mixed_option
+            else -> R.string.audio_source_microphone_option
+        }
+        return getString(resource)
+    }
+
+    private fun audioSourceKeyForLabel(label: String): String? = when (label) {
+        getString(R.string.audio_source_microphone_option) -> "Microphone"
+        getString(R.string.audio_source_internal_option) -> "Device audio"
+        getString(R.string.audio_source_mixed_option) -> "Device audio + microphone"
+        else -> null
+    }
+
+    private fun currentQualityLabel(): String {
+        val resource = when (preferences.getString(KEY_QUALITY, DEFAULT_QUALITY)) {
+            "Economy", "low" -> R.string.quality_economy_option
+            "High", "high" -> R.string.quality_high_option
+            "Maximum", "max" -> R.string.quality_maximum_option
+            else -> R.string.quality_balanced_option
+        }
+        return getString(resource)
+    }
+
+    private fun qualityKeyForLabel(label: String): String? = when (label) {
+        getString(R.string.quality_economy_option) -> "Economy"
+        getString(R.string.quality_balanced_option) -> "Balanced"
+        getString(R.string.quality_high_option) -> "High"
+        getString(R.string.quality_maximum_option) -> "Maximum"
+        else -> null
+    }
     }
 
     private fun statusBadge(): View {
@@ -1847,15 +2500,58 @@ class MainActivity : Activity() {
         val selected = when (row.preferenceKey) {
             KEY_RESOLUTION -> currentResolutionLabel()
             KEY_AUDIO_CHANNELS -> currentAudioChannelsLabel()
+            KEY_LANGUAGE -> currentLanguageLabel()
+            KEY_AUDIO_SOURCE -> currentAudioSourceLabel()
+            KEY_QUALITY -> currentQualityLabel()
+            KEY_THEME -> currentThemeLabel()
             else -> preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
         }
         showOptions(
             row.title,
             selected,
-            resources.getStringArray(row.optionsResource).toList(),
+            if (row.preferenceKey == KEY_LANGUAGE) languageChoices()
+            else resources.getStringArray(row.optionsResource).toList(),
         ) { choice ->
             if (row.preferenceKey == KEY_THEME) {
-                handleThemeSelection(choice)
+                val value = themeKeyForLabel(choice)
+                if (value == null) {
+                    Toast.makeText(this, R.string.capture_settings_invalid, Toast.LENGTH_SHORT).show()
+                    return@showOptions
+                }
+                handleThemeSelection(value)
+            } else if (row.preferenceKey == KEY_LANGUAGE) {
+                val language = languageKeyForLabel(choice)
+                if (language == null) {
+                    Toast.makeText(
+                        this,
+                        R.string.capture_settings_invalid,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return@showOptions
+                }
+                RecordingPreferences.save(
+                    this,
+                    RecordingPreferences.load(this).copy(
+                        language = AppLanguageOption.fromKey(language),
+                    ),
+                )
+                recreate()
+            } else if (row.preferenceKey == KEY_AUDIO_SOURCE) {
+                val value = audioSourceKeyForLabel(choice)
+                if (value == null) {
+                    Toast.makeText(this, R.string.capture_settings_invalid, Toast.LENGTH_SHORT).show()
+                    return@showOptions
+                }
+                preferences.edit().putString(KEY_AUDIO_SOURCE, value).apply()
+                showPage(Page.SETTINGS, animate = false)
+            } else if (row.preferenceKey == KEY_QUALITY) {
+                val value = qualityKeyForLabel(choice)
+                if (value == null) {
+                    Toast.makeText(this, R.string.capture_settings_invalid, Toast.LENGTH_SHORT).show()
+                    return@showOptions
+                }
+                preferences.edit().putString(KEY_QUALITY, value).apply()
+                showPage(Page.SETTINGS, animate = false)
             } else if (row.preferenceKey == KEY_RESOLUTION) {
                 val resolutionKey = when {
                     choice == "1080p" -> "1080p"
@@ -1907,12 +2603,14 @@ class MainActivity : Activity() {
         get() = (this * resources.displayMetrics.density).toInt()
 
     companion object {
+        private const val TAG = "SmoothRecMain"
         private const val PREFERENCES_NAME = "smoothrec_next_preferences"
         private const val STATE_PAGE = "current_page"
         private const val STATE_PENDING_OVERLAY_SETTINGS = "pending_overlay_settings"
         private const val STATE_PENDING_PERMISSION_RATIONALE = "pending_permission_rationale"
         private const val STATE_PENDING_PROJECTION_RATIONALE = "pending_projection_rationale"
         private const val STATE_PENDING_OVERLAY_RATIONALE = "pending_overlay_rationale"
+        private const val STATE_WELCOME_RETURNS_TO_SETTINGS = "welcome_returns_to_settings"
         private const val PAGE_ANIMATION_MS = 220L
         private const val GAMING_MONITOR_REFRESH_MS = 5_000L
         private const val GAMING_MODE_METRIC_REFRESH_MS = 3_000L
@@ -1927,6 +2625,8 @@ class MainActivity : Activity() {
         private const val KEY_AUDIO_CHANNELS = "audio_channels"
         private const val KEY_MICROPHONE = "microphone_enabled"
         private const val KEY_WATERMARK = "watermark_enabled"
+        private const val KEY_LANGUAGE = "language"
+        private const val KEY_WELCOME_COMPLETED = "welcome_completed"
         private const val KEY_THEME = "theme"
         private const val KEY_GAMING_MODE = "gaming_mode_enabled"
         private const val KEY_CAPTURE_PERMISSION_REQUESTED = "capture_permission_requested"
@@ -1938,6 +2638,7 @@ class MainActivity : Activity() {
         private const val DEFAULT_QUALITY = "Balanced"
         private const val DEFAULT_AUDIO_SOURCE = "Microphone"
         private const val DEFAULT_AUDIO_CHANNELS = "stereo"
+        private const val LANGUAGE_AUTO = "auto"
 
         private const val THEME_SYSTEM = "System"
         private const val THEME_LIGHT = "Light"

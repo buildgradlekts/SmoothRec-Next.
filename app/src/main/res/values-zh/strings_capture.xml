@@ -1,5 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources><string name="profile_light">省电</string>
+    <string name="capture_mode_single_app">单个应用</string>
+    <string name="capture_mode_full_screen">全屏</string>
+    <string name="session_not_active">会话未激活。打开 SmoothRec 并点击录制以授权捕获。</string>
+    <string name="overlay_hidden_during_recording">录制时悬浮栏会隐藏。请使用通知暂停或停止。</string>
     <string name="profile_balanced">均衡</string>
     <string name="profile_quality">高画质</string>
     <string name="quality_auto">自动</string>

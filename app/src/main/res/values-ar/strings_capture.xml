@@ -1,5 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources><string name="profile_light">خفيف</string>
+    <string name="capture_mode_single_app">تطبيق واحد</string>
+    <string name="capture_mode_full_screen">ملء الشاشة</string>
+    <string name="session_not_active">الجلسة غير نشطة. افتح SmoothRec واضغط تسجيل للسماح بالالتقاط.</string>
+    <string name="overlay_hidden_during_recording">يُخفى الشريط أثناء التسجيل. استخدم الإشعار للإيقاف المؤقت أو الإنهاء.</string>
     <string name="profile_balanced">متوازن</string>
     <string name="profile_quality">جودة</string>
     <string name="quality_auto">تلقائي</string>

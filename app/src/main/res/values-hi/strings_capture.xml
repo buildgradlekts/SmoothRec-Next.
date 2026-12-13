@@ -1,5 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources><string name="profile_light">हल्का</string>
+    <string name="capture_mode_single_app">एक ऐप</string>
+    <string name="capture_mode_full_screen">पूरी स्क्रीन</string>
+    <string name="session_not_active">सत्र सक्रिय नहीं है। कैप्चर की अनुमति देने के लिए SmoothRec खोलें और रिकॉर्ड दबाएँ।</string>
+    <string name="overlay_hidden_during_recording">रिकॉर्डिंग के दौरान बार छिप जाती है। रोकने या विराम देने के लिए सूचना का उपयोग करें।</string>
     <string name="profile_balanced">संतुलित</string>
     <string name="profile_quality">उच्च गुणवत्ता</string>
     <string name="quality_auto">ऑटो</string>
