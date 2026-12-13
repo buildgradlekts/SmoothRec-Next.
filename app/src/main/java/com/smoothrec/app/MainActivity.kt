@@ -6,11 +6,11 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.ActivityNotFoundException
-import android.content.ContentObserver
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.media.projection.MediaProjectionConfig
@@ -1713,7 +1713,6 @@ class MainActivity : Activity() {
         getString(R.string.quality_high_option) -> "High"
         getString(R.string.quality_maximum_option) -> "Maximum"
         else -> null
-    }
     }
 
     private fun statusBadge(): View {
