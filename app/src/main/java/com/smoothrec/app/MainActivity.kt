@@ -954,8 +954,9 @@ class MainActivity : Activity() {
 
     private fun captureDescription(): String {
         val telemetry = captureSnapshot.telemetry
-        if (captureSnapshot.state == CaptureGateway.State.ERROR && !captureSnapshot.message.isNullOrBlank()) {
-            return captureSnapshot.message
+        val message = captureSnapshot.message
+        if (captureSnapshot.state == CaptureGateway.State.ERROR && !message.isNullOrBlank()) {
+            return message
         }
         if (telemetry != null &&
             (captureSnapshot.state == CaptureGateway.State.RECORDING ||
@@ -1345,6 +1346,7 @@ class MainActivity : Activity() {
         private const val KEY_THEME = "theme"
         private const val KEY_GAMING_MODE = "gaming_mode_enabled"
         private const val KEY_CAPTURE_PERMISSION_REQUESTED = "capture_permission_requested"
+        private const val KEY_OVERLAY_PERMISSION_PROMPTED = "overlay_permission_prompted"
 
         private const val DEFAULT_RESOLUTION = "1080p"
         private const val DEFAULT_FPS = "30 FPS"
