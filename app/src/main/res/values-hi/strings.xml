@@ -31,7 +31,7 @@
     <string name="settings_preview_message">ये प्राथमिकताएँ स्थानीय रूप से सेव होती हैं और कैप्चर शुरू होने पर लागू होती हैं।</string>
     <string name="capture_group">वीडियो</string>
     <string name="resolution_description">कैप्चर का आकार चुनें</string>
-    <string name="fps_description">कैप्चर फ़्रेम दर चुनें</string>
+    <string name="fps_description">कैप्चर फ़्रेम दर चुनें; केवल इस स्क्रीन और एनकोडर द्वारा समर्थित दरें सूचीबद्ध हैं</string>
     <string name="video_quality">वीडियो गुणवत्ता</string>
     <string name="quality_description">विवरण और फ़ाइल आकार में संतुलन रखें</string>
     <string name="audio_group">ऑडियो</string>
@@ -40,7 +40,7 @@
     <string name="audio_channels">ऑडियो चैनल</string>
     <string name="audio_channels_description">मोनो या स्टीरियो चुनें; डिवाइस के अनुसार इंजन बदलाव कर सकता है</string>
     <string name="microphone">माइक्रोफ़ोन</string>
-    <string name="microphone_description">माइक्रोफ़ोन ऑडियो शामिल करें</string>
+    <string name="microphone_description">माइक्रोफ़ोन ऑडियो शामिल करें; बंद करने पर डिवाइस ऑडियो उपयोग होगा</string>
     <string name="appearance_group">रूप</string>
     <string name="theme">थीम</string>
     <string name="theme_description">System, Clear Glass या Shadow Glass चुनें</string>
@@ -105,7 +105,7 @@
     <string name="credits_instagram">Instagram</string>
     <string name="credits_tiktok">TikTok</string>
     <string name="credits_github">GitHub रिपॉज़िटरी</string>
-    <string name="credits_github_unconfirmed">सार्वजनिक रिपॉज़िटरी URL की पुष्टि तक बंद है।</string>
+    <string name="credits_github_unconfirmed">github.com/buildgradlekts/SmoothRec-Next.</string>
     <string name="updater_title">SmoothRec Next अपडेटर</string>
     <string name="updater_subtitle">अपडेट चैनल कॉन्फ़िगरेशन</string>
     <string name="updater_status_disabled">अपडेट कॉन्फ़िगर नहीं हैं</string>
@@ -202,4 +202,17 @@
     <string name="theme_system_option">सिस्टम</string>
     <string name="theme_clear_option">Clear Glass</string>
     <string name="theme_shadow_option">Shadow Glass</string>
+    <string name="fps_value">%1$d FPS</string>
+    <string name="capture_mode">कैप्चर मोड</string>
+    <string name="capture_mode_description">हर बार पूछें या Android 14 और बाद में फ़ुल-स्क्रीन लागू करें</string>
+    <string name="recording_group">रिकॉर्डिंग</string>
+    <string name="duration">अवधि सीमा</string>
+    <string name="duration_description">चुने गए समय के बाद स्वतः रोकें और सहेजें</string>
+    <string name="bubble_opacity">बबल अपारदर्शिता</string>
+    <string name="bubble_opacity_description">फ़्लोटिंग रिकॉर्डिंग कंट्रोल की पारदर्शिता</string>
+    <string name="safety_alerts">सुरक्षा अलर्ट</string>
+    <string name="safety_alerts_description">रिकॉर्डिंग के दौरान स्टोरेज और तापमान चेतावनियाँ दिखाएँ</string>
+    <string name="stop_low_storage">बहुत कम स्टोरेज पर रोकें</string>
+    <string name="stop_low_storage_description">डिवाइस की जगह खत्म होने से पहले रोकें और सहेजें</string>
+    <string name="capture_notification_permission_reason">रिकॉर्डिंग नोटिफिकेशन कैप्चर इंजन को चालू रखती है और पॉज़ व स्टॉप कंट्रोल दिखाती है। इसे अस्वीकार करने से रिकॉर्डिंग नहीं रुकती।</string>
 </resources>

@@ -41,13 +41,6 @@ enum class VideoQualityOption(
     }
 }
 
-/** Perfiles rápidos que combinan opciones existentes; no alteran el motor de captura. */
-enum class RecordingProfile(val labelRes: Int) {
-    LIGHT(R.string.profile_light),
-    BALANCED(R.string.profile_balanced),
-    QUALITY(R.string.profile_quality),
-}
-
 /** Opciones de resolución. Las dimensiones se derivan siempre de la relación de aspecto real. */
 enum class ResolutionOption(
     val key: String,

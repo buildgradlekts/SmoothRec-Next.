@@ -381,7 +381,7 @@ class ScreenCaptureService : Service() {
                         notifyConfigApplied(localizedString(res, *result.fallbackFormatArgs.toTypedArray()))
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.e(TAG, "Fallo al iniciar la captura", e)
                 stopThermalMonitor()
                 processMetricsMonitor.stop()

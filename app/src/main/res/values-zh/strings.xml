@@ -31,7 +31,7 @@
     <string name="settings_preview_message">这些偏好设置保存在本地，并在开始录制时应用。</string>
     <string name="capture_group">视频</string>
     <string name="resolution_description">选择录制尺寸</string>
-    <string name="fps_description">选择录制帧率</string>
+    <string name="fps_description">选择捕获帧率；仅列出此屏幕和编码器支持的帧率</string>
     <string name="video_quality">视频质量</string>
     <string name="quality_description">平衡画面细节与文件大小</string>
     <string name="audio_group">音频</string>
@@ -40,7 +40,7 @@
     <string name="audio_channels">音频声道</string>
     <string name="audio_channels_description">选择单声道或立体声；引擎可能会根据设备支持进行调整</string>
     <string name="microphone">麦克风</string>
-    <string name="microphone_description">包含麦克风音频</string>
+    <string name="microphone_description">包含麦克风音频；关闭后将使用设备音频</string>
     <string name="appearance_group">外观</string>
     <string name="theme">主题</string>
     <string name="theme_description">选择系统、Clear Glass 或 Shadow Glass</string>
@@ -105,7 +105,7 @@
     <string name="credits_instagram">Instagram</string>
     <string name="credits_tiktok">TikTok</string>
     <string name="credits_github">GitHub 仓库</string>
-    <string name="credits_github_unconfirmed">确认公开仓库地址前保持禁用。</string>
+    <string name="credits_github_unconfirmed">github.com/buildgradlekts/SmoothRec-Next.</string>
     <string name="updater_title">SmoothRec Next 更新程序</string>
     <string name="updater_subtitle">更新渠道配置</string>
     <string name="updater_status_disabled">尚未配置更新</string>
@@ -202,4 +202,17 @@
     <string name="theme_system_option">系统</string>
     <string name="theme_clear_option">Clear Glass</string>
     <string name="theme_shadow_option">Shadow Glass</string>
+    <string name="fps_value">%1$d FPS</string>
+    <string name="capture_mode">捕获模式</string>
+    <string name="capture_mode_description">每次询问，或在 Android 14 及以上强制全屏捕获</string>
+    <string name="recording_group">录制</string>
+    <string name="duration">时长上限</string>
+    <string name="duration_description">到达所选时间后自动停止并保存</string>
+    <string name="bubble_opacity">悬浮球不透明度</string>
+    <string name="bubble_opacity_description">悬浮录制控件的透明程度</string>
+    <string name="safety_alerts">安全提醒</string>
+    <string name="safety_alerts_description">录制时显示存储空间和设备温度警告</string>
+    <string name="stop_low_storage">存储空间极低时停止</string>
+    <string name="stop_low_storage_description">在设备空间耗尽前停止并保存</string>
+    <string name="capture_notification_permission_reason">录制通知可保持捕获引擎运行，并显示暂停和停止控件。拒绝通知不会妨碍录制。</string>
 </resources>

@@ -31,7 +31,7 @@
     <string name="settings_preview_message">Estas preferencias se guardan localmente y se aplican al iniciar la captura.</string>
     <string name="capture_group">VÍDEO</string>
     <string name="resolution_description">Elige las dimensiones de captura</string>
-    <string name="fps_description">Elige la frecuencia de captura</string>
+    <string name="fps_description">Elige la frecuencia de captura; solo se muestran las compatibles con esta pantalla y el codificador</string>
     <string name="video_quality">Calidad de vídeo</string>
     <string name="quality_description">Equilibra el detalle y el tamaño del archivo</string>
     <string name="audio_group">AUDIO</string>
@@ -40,7 +40,7 @@
     <string name="audio_channels">Canales de audio</string>
     <string name="audio_channels_description">Elige mono o estéreo; el motor puede ajustarlo según el dispositivo</string>
     <string name="microphone">Micrófono</string>
-    <string name="microphone_description">Incluir audio del micrófono</string>
+    <string name="microphone_description">Incluir audio del micrófono; al desactivarlo se usa el audio del dispositivo</string>
     <string name="appearance_group">APARIENCIA</string>
     <string name="theme">Tema</string>
     <string name="theme_description">Elige Sistema, Clear Glass o Shadow Glass</string>
@@ -105,7 +105,7 @@
     <string name="credits_instagram">Instagram</string>
     <string name="credits_tiktok">TikTok</string>
     <string name="credits_github">Repositorio de GitHub</string>
-    <string name="credits_github_unconfirmed">Deshabilitado hasta confirmar la URL pública del repositorio.</string>
+    <string name="credits_github_unconfirmed">github.com/buildgradlekts/SmoothRec-Next.</string>
     <string name="updater_title">Actualizador de SmoothRec Next</string>
     <string name="updater_subtitle">Configuración del canal de actualizaciones</string>
     <string name="updater_status_disabled">Las actualizaciones no están configuradas</string>
@@ -202,4 +202,17 @@
     <string name="theme_system_option">Sistema</string>
     <string name="theme_clear_option">Clear Glass</string>
     <string name="theme_shadow_option">Shadow Glass</string>
+    <string name="fps_value">%1$d FPS</string>
+    <string name="capture_mode">Modo de captura</string>
+    <string name="capture_mode_description">Preguntar cada vez o forzar pantalla completa en Android 14 o posterior</string>
+    <string name="recording_group">GRABACIÓN</string>
+    <string name="duration">Límite de duración</string>
+    <string name="duration_description">Detener y guardar automáticamente tras el tiempo elegido</string>
+    <string name="bubble_opacity">Opacidad de la burbuja</string>
+    <string name="bubble_opacity_description">Transparencia del control flotante de grabación</string>
+    <string name="safety_alerts">Avisos de seguridad</string>
+    <string name="safety_alerts_description">Mostrar avisos de almacenamiento y temperatura durante la grabación</string>
+    <string name="stop_low_storage">Detener con almacenamiento muy bajo</string>
+    <string name="stop_low_storage_description">Detener y guardar antes de que el dispositivo se quede sin espacio</string>
+    <string name="capture_notification_permission_reason">La notificación de grabación mantiene activo el motor de captura y muestra los controles de pausa y detención. Denegarla no impide grabar.</string>
 </resources>

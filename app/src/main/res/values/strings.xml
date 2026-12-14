@@ -31,7 +31,10 @@
     <string name="settings_preview_message">These preferences are saved locally and applied when a capture starts.</string>
     <string name="capture_group">VIDEO</string>
     <string name="resolution_description">Choose the capture dimensions</string>
-    <string name="fps_description">Choose the capture frame rate</string>
+    <string name="fps_description">Choose the capture frame rate; only rates supported by this screen and encoder are listed</string>
+    <string name="fps_value">%1$d FPS</string>
+    <string name="capture_mode">Capture mode</string>
+    <string name="capture_mode_description">Ask each time, or force full-screen capture on Android 14 and later</string>
     <string name="video_quality">Video quality</string>
     <string name="quality_description">Balance detail and file size</string>
     <string name="audio_group">AUDIO</string>
@@ -40,7 +43,16 @@
     <string name="audio_channels">Audio channels</string>
     <string name="audio_channels_description">Choose mono or stereo; the engine may adjust for device support</string>
     <string name="microphone">Microphone</string>
-    <string name="microphone_description">Include microphone audio</string>
+    <string name="microphone_description">Include microphone audio; turning it off switches to device audio</string>
+    <string name="recording_group">RECORDING</string>
+    <string name="duration">Duration limit</string>
+    <string name="duration_description">Stop and save automatically after the selected time</string>
+    <string name="bubble_opacity">Bubble opacity</string>
+    <string name="bubble_opacity_description">Transparency of the floating recording control</string>
+    <string name="safety_alerts">Safety alerts</string>
+    <string name="safety_alerts_description">Show storage and device-temperature warnings while recording</string>
+    <string name="stop_low_storage">Stop on very low storage</string>
+    <string name="stop_low_storage_description">Stop and save before the device runs out of space</string>
     <string name="appearance_group">APPEARANCE</string>
     <string name="theme">Theme</string>
     <string name="theme_description">Choose System, Clear Glass or Shadow Glass</string>
@@ -105,7 +117,7 @@
     <string name="credits_instagram">Instagram</string>
     <string name="credits_tiktok">TikTok</string>
     <string name="credits_github">GitHub repository</string>
-    <string name="credits_github_unconfirmed">Disabled until the public repository URL is confirmed.</string>
+    <string name="credits_github_unconfirmed">github.com/buildgradlekts/SmoothRec-Next.</string>
     <string name="updater_title">SmoothRec Next updater</string>
     <string name="updater_subtitle">Update channel configuration</string>
     <string name="updater_status_disabled">Updates are not configured</string>
@@ -138,6 +150,7 @@
     <string name="capture_permission_message">The capture engine requires Android audio-recording access to initialize its audio pipeline; it only opens the microphone when you select a microphone source. Android 9 and earlier also require storage access to save recordings. You can change these permissions in Android app settings.</string>
     <string name="capture_audio_permission_reason">The existing capture engine requires Android audio-recording access for its audio pipeline, including internal playback capture. SmoothRec opens the physical microphone only when Microphone is selected, or Device audio + microphone is selected with its microphone option enabled.</string>
     <string name="capture_storage_permission_reason">Android 9 and earlier require storage access so SmoothRec can save recordings.</string>
+    <string name="capture_notification_permission_reason">The recording notification keeps the capture engine alive and shows pause and stop controls. Denying it does not prevent recording.</string>
     <string name="capture_permission_continue">Continue</string>
     <string name="open_app_settings">Open app settings</string>
     <string name="capture_permission_denied">Required audio-recording or legacy storage access was denied. Allow it in Android app settings to record.</string>

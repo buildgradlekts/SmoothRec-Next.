@@ -1,12 +1,15 @@
 package com.smoothrec.app.capture
 
 import android.content.Context
+import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Display
 import android.view.Surface
 import com.smoothrec.app.audio.CaptureDiagnostics
 import kotlin.math.min
@@ -19,6 +22,7 @@ class ProjectionHost(
 ) {
     private var virtualDisplay: VirtualDisplay? = null
     private var released = false
+    private val displayManager = context.getSystemService(DisplayManager::class.java)
 
     // Tamaño fijo del encoder de la grabación actual.
     private var encoderW = 0
@@ -51,9 +55,47 @@ class ProjectionHost(
         }
     }
 
+    /**
+     * Android 13 y anteriores no entregan `onCapturedContentResize`, así que tras
+     * rotar la pantalla el VirtualDisplay seguía con el tamaño anterior y el
+     * contenido se estiraba. Este listener actualiza el encuadre conservando la
+     * proporción real.
+     */
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+
+        override fun onDisplayRemoved(displayId: Int) = Unit
+
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) updateContentSizeFromDisplay()
+        }
+    }
+
     init {
         // En Android 14+ el callback debe registrarse antes de crear el VirtualDisplay.
         projection.registerCallback(callback, Handler(Looper.getMainLooper()))
+        displayManager?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+    }
+
+    private fun updateContentSizeFromDisplay() {
+        if (released || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val size = Point()
+        try {
+            @Suppress("DEPRECATION")
+            display.getRealSize(size)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "No se pudo leer el tamaño de pantalla", e)
+            return
+        }
+        if (size.x <= 0 || size.y <= 0) return
+        if (size.x == contentW && size.y == contentH) return
+        synchronized(this) {
+            contentW = size.x
+            contentH = size.y
+            CaptureDiagnostics.log("Pantalla rotada: ${size.x}x${size.y}")
+            applyFittedSize()
+        }
     }
 
     /** Ajusta el display a la proporción del contenido, sin superar el tamaño del encoder. */
@@ -82,6 +124,7 @@ class ProjectionHost(
         check(!released) { "ProjectionHost liberado" }
         encoderW = width
         encoderH = height
+        if (contentW <= 0 || contentH <= 0) updateContentSizeFromDisplay()
         val dpi = context.resources.displayMetrics.densityDpi
         val (w, h) = fittedSize()
         val vd = virtualDisplay
@@ -126,6 +169,11 @@ class ProjectionHost(
         if (released) return
         released = true
         releaseDisplay()
+        try {
+            displayManager?.unregisterDisplayListener(displayListener)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "No se pudo desregistrar el listener de pantalla", e)
+        }
         try {
             projection.unregisterCallback(callback)
         } catch (e: RuntimeException) {

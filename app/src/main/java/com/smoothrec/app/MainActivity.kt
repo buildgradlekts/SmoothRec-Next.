@@ -36,12 +36,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.smoothrec.app.encoder.CaptureSizeResolver
 import com.smoothrec.app.integration.CaptureGateway
 import com.smoothrec.app.integration.CaptureSettingsAdapter
 import com.smoothrec.app.integration.CaptureSettingsAdaptation
 import com.smoothrec.app.integration.CaptureSettingsSelection
 import com.smoothrec.app.library.RecordingLibrary
 import com.smoothrec.app.recording.AppLanguageOption
+import com.smoothrec.app.recording.CaptureModeOption
 import com.smoothrec.app.recording.RecordingPreferences
 import com.smoothrec.app.ui.LocaleHelper
 import java.text.SimpleDateFormat
@@ -285,7 +287,13 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_CAPTURE_PERMISSIONS) return
-        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+        // POST_NOTIFICATIONS es opcional: su denegación no impide grabar. Solo
+        // las permisos esenciales (audio y almacenamiento heredado) bloquean.
+        val deniedCore = permissions.indices.any { index ->
+            permissions[index] != Manifest.permission.POST_NOTIFICATIONS &&
+                grantResults.getOrNull(index) != PackageManager.PERMISSION_GRANTED
+        }
+        if (!deniedCore) {
             requestOptionalOverlayPermission()
         } else {
             CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
@@ -301,6 +309,16 @@ class MainActivity : Activity() {
                 Configuration.UI_MODE_NIGHT_YES
         }
         return if (dark) GlassPalette.dark() else GlassPalette.light()
+    }
+
+    /** Los diálogos del sistema deben seguir la paleta activa, no el tema claro base. */
+    private fun dialogBuilder(): AlertDialog.Builder {
+        val themed = if (palette.isDark) {
+            android.view.ContextThemeWrapper(this, R.style.Theme_SmoothRec_Dark_Dialog)
+        } else {
+            this
+        }
+        return AlertDialog.Builder(themed)
     }
 
     private fun onCaptureSnapshot(snapshot: CaptureGateway.Snapshot) {
@@ -321,9 +339,14 @@ class MainActivity : Activity() {
         quality = preferences.getString(KEY_QUALITY, DEFAULT_QUALITY).orEmpty(),
         audioSource = preferences.getString(KEY_AUDIO_SOURCE, DEFAULT_AUDIO_SOURCE).orEmpty(),
         channels = currentAudioChannelsKey(),
-        microphoneEnabled = preferences.getBoolean(KEY_MICROPHONE, true),
+        microphoneEnabled = preferences.getBoolean(KEY_MICROPHONE, false),
         watermarkEnabled = preferences.getBoolean(KEY_WATERMARK, false),
         theme = currentThemeKey(),
+        captureMode = currentCaptureModeKey(),
+        duration = currentDurationKey(),
+        bubbleOpacity = preferences.getInt(KEY_BUBBLE_OPACITY, DEFAULT_BUBBLE_OPACITY),
+        safetyAlertsEnabled = preferences.getBoolean(KEY_SAFETY_ALERTS, true),
+        stopOnLowStorage = preferences.getBoolean(KEY_STOP_LOW_STORAGE, false),
     )
 
     private fun onRecordButtonPressed() {
@@ -368,9 +391,26 @@ class MainActivity : Activity() {
                 add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
         }
+        val notifications = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            listOf(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            emptyList()
+        }
         if (required.isEmpty()) {
             pendingPermissionRationale = false
-            requestOptionalOverlayPermission()
+            if (notifications.isNotEmpty()) {
+                // Se pide junto al inicio, pero negarla no bloquea la grabación.
+                requestPermissions(
+                    notifications.toTypedArray(),
+                    REQUEST_CAPTURE_PERMISSIONS,
+                )
+            } else {
+                requestOptionalOverlayPermission()
+            }
             return
         }
         val previouslyRequested = preferences.getBoolean(KEY_CAPTURE_PERMISSION_REQUESTED, false)
@@ -378,7 +418,7 @@ class MainActivity : Activity() {
         if (previouslyRequested && !canRequestAgain) {
             pendingPermissionRationale = false
             CaptureGateway.updateUiState(CaptureGateway.State.IDLE)
-            AlertDialog.Builder(this)
+            dialogBuilder()
                 .setTitle(R.string.capture_permission_title)
                 .setMessage(R.string.capture_permission_message)
                 .setPositiveButton(R.string.open_app_settings) { _, _ ->
@@ -401,16 +441,22 @@ class MainActivity : Activity() {
             if (Manifest.permission.WRITE_EXTERNAL_STORAGE in required) {
                 add(getString(R.string.capture_storage_permission_reason))
             }
+            if (notifications.isNotEmpty()) {
+                add(getString(R.string.capture_notification_permission_reason))
+            }
         }
         pendingPermissionRationale = true
         CaptureGateway.updateUiState(CaptureGateway.State.AWAITING_PERMISSION)
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle(R.string.capture_permission_title)
             .setMessage(reasons.joinToString("\n\n"))
             .setPositiveButton(R.string.capture_permission_continue) { _, _ ->
                 pendingPermissionRationale = false
                 preferences.edit().putBoolean(KEY_CAPTURE_PERMISSION_REQUESTED, true).apply()
-                requestPermissions(required.toTypedArray(), REQUEST_CAPTURE_PERMISSIONS)
+                requestPermissions(
+                    (required + notifications).toTypedArray(),
+                    REQUEST_CAPTURE_PERMISSIONS,
+                )
             }
             .setNegativeButton(android.R.string.cancel) { _, _ ->
                 pendingPermissionRationale = false
@@ -438,7 +484,7 @@ class MainActivity : Activity() {
 
     private fun showOverlayPermissionRationale() {
         pendingOverlayRationale = true
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle(R.string.capture_overlay_title)
             .setMessage(R.string.capture_overlay_message)
             .setPositiveButton(R.string.capture_overlay_enable) { _, _ ->
@@ -484,17 +530,23 @@ class MainActivity : Activity() {
         }
         CaptureGateway.updateUiState(CaptureGateway.State.AWAITING_PROJECTION)
         pendingProjectionRationale = true
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle(R.string.capture_projection_rationale_title)
             .setMessage(R.string.capture_projection_rationale)
             .setPositiveButton(R.string.capture_projection_continue) { _, _ ->
                 pendingProjectionRationale = false
                 val consentIntent =
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        manager.createScreenCaptureIntent(
-                            MediaProjectionConfig.createConfigForUserChoice(),
-                        )
+                        val config = if (currentCaptureModeKey() ==
+                            CaptureModeOption.FULL_SCREEN.key
+                        ) {
+                            MediaProjectionConfig.createConfigForDefaultDisplay()
+                        } else {
+                            MediaProjectionConfig.createConfigForUserChoice()
+                        }
+                        manager.createScreenCaptureIntent(config)
                     } else {
+                        // Android 6–13 solo permite capturar la pantalla completa.
                         manager.createScreenCaptureIntent()
                     }
                 try {
@@ -955,6 +1007,39 @@ class MainActivity : Activity() {
 
         addSettingsGroup(
             parent,
+            getString(R.string.recording_group),
+            listOf(
+                SettingRow(
+                    GlassIcon.RESOLUTION,
+                    getString(R.string.capture_mode),
+                    getString(R.string.capture_mode_description),
+                    KEY_CAPTURE_MODE,
+                    R.array.capture_mode_options,
+                    DEFAULT_CAPTURE_MODE,
+                ),
+                SettingRow(
+                    GlassIcon.FPS,
+                    getString(R.string.duration),
+                    getString(R.string.duration_description),
+                    KEY_DURATION,
+                    R.array.duration_options,
+                    DEFAULT_DURATION,
+                ),
+                SettingRow(
+                    GlassIcon.THEME,
+                    getString(R.string.bubble_opacity),
+                    getString(R.string.bubble_opacity_description),
+                    KEY_BUBBLE_OPACITY,
+                    R.array.bubble_opacity_options,
+                    "70%",
+                ),
+            ),
+            addSafetyToggles = true,
+        )
+        parent.addView(space(14))
+
+        addSettingsGroup(
+            parent,
             getString(R.string.appearance_group),
             listOf(
                 SettingRow(
@@ -1014,6 +1099,7 @@ class MainActivity : Activity() {
         rows: List<SettingRow>,
         addMicrophoneToggle: Boolean = false,
         addWatermarkToggle: Boolean = false,
+        addSafetyToggles: Boolean = false,
     ) {
         val panel = glassPanel(radius = 24, elevation = 5)
         val content = LinearLayout(this).apply {
@@ -1023,11 +1109,34 @@ class MainActivity : Activity() {
         content.addView(sectionKicker(heading))
         content.addView(space(8))
 
+        val trailingToggles = addMicrophoneToggle || addWatermarkToggle || addSafetyToggles
         rows.forEachIndexed { index, row ->
             content.addView(settingOption(row))
-            if (index != rows.lastIndex || addMicrophoneToggle || addWatermarkToggle) {
+            if (index != rows.lastIndex || trailingToggles) {
                 content.addView(divider())
             }
+        }
+
+        if (addSafetyToggles) {
+            content.addView(
+                toggleRow(
+                    GlassIcon.SPARKLE,
+                    getString(R.string.safety_alerts),
+                    getString(R.string.safety_alerts_description),
+                    KEY_SAFETY_ALERTS,
+                    defaultValue = true,
+                ),
+            )
+            content.addView(divider())
+            content.addView(
+                toggleRow(
+                    GlassIcon.LIBRARY,
+                    getString(R.string.stop_low_storage),
+                    getString(R.string.stop_low_storage_description),
+                    KEY_STOP_LOW_STORAGE,
+                    defaultValue = false,
+                ),
+            )
         }
 
         if (addMicrophoneToggle) {
@@ -1037,7 +1146,7 @@ class MainActivity : Activity() {
                     getString(R.string.microphone),
                     getString(R.string.microphone_description),
                     KEY_MICROPHONE,
-                    defaultValue = true,
+                    defaultValue = false,
                 ),
             )
         }
@@ -1064,6 +1173,9 @@ class MainActivity : Activity() {
             KEY_AUDIO_SOURCE -> currentAudioSourceLabel()
             KEY_QUALITY -> currentQualityLabel()
             KEY_THEME -> currentThemeLabel()
+            KEY_CAPTURE_MODE -> currentCaptureModeLabel()
+            KEY_DURATION -> currentDurationLabel()
+            KEY_BUBBLE_OPACITY -> currentBubbleOpacityLabel()
             else -> preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
         }
         val selected = storedValue
@@ -1419,7 +1531,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmDelete(video: RecordingLibrary.Video) {
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle(R.string.library_delete_title)
             .setMessage(getString(R.string.library_delete_message, video.name))
             .setNegativeButton(android.R.string.cancel, null)
@@ -1445,7 +1557,7 @@ class MainActivity : Activity() {
     private fun showLibraryError(error: Throwable) {
         if (isFinishing || isDestroyed) return
         Log.e(TAG, "Recording library operation failed", error)
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle(R.string.library_operation_error)
             .setMessage(R.string.library_unknown_error)
             .setPositiveButton(android.R.string.ok, null)
@@ -1513,8 +1625,8 @@ class MainActivity : Activity() {
 
     private fun buildCredits(parent: LinearLayout) {
         parent.addView(
-            infoPanel(
-                GlassIcon.BRAND,
+            brandInfoPanel(
+                R.drawable.ic_credits_creator,
                 getString(R.string.credits_creator_title),
                 getString(R.string.credits_creator_name),
             ),
@@ -1522,8 +1634,8 @@ class MainActivity : Activity() {
         )
         parent.addView(space(10))
         parent.addView(
-            infoPanel(
-                GlassIcon.SPARKLE,
+            brandInfoPanel(
+                R.drawable.ic_credits_openai,
                 getString(R.string.credits_ai_title),
                 getString(R.string.credits_ai_name),
             ),
@@ -1531,44 +1643,138 @@ class MainActivity : Activity() {
         )
         parent.addView(space(10))
         parent.addView(
-            infoPanel(
-                GlassIcon.SETTINGS,
+            brandInfoPanel(
+                R.drawable.ic_credits_openclaude,
                 getString(R.string.credits_technical_title),
                 getString(R.string.credits_technical_name),
+                tintWithPalette = false,
             ),
             matchWidth(),
         )
         parent.addView(space(18))
-        parent.addView(externalLinkPanel(
+        parent.addView(brandLinkPanel(
+            R.drawable.ic_credits_instagram,
             getString(R.string.credits_instagram),
             "keinerxzv_",
             "https://www.instagram.com/keinerxzv_/",
         ), matchWidth())
         parent.addView(space(10))
-        parent.addView(externalLinkPanel(
+        parent.addView(brandLinkPanel(
+            R.drawable.ic_credits_tiktok,
             getString(R.string.credits_tiktok),
             "@keinerxzv",
             "https://www.tiktok.com/@keinerxzv",
         ), matchWidth())
         parent.addView(space(10))
-        val github = actionPanel(
-            GlassIcon.SETTINGS,
+        parent.addView(disabledBrandPanel(
+            R.drawable.ic_credits_github,
             getString(R.string.credits_github),
             getString(R.string.credits_github_unconfirmed),
-        ) {}
-        github.isEnabled = false
-        github.alpha = 0.55f
-        parent.addView(github, matchWidth())
+        ), matchWidth())
     }
 
-    private fun externalLinkPanel(title: String, handle: String, url: String): View =
-        actionPanel(GlassIcon.BRAND, title, handle) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.external_link_unavailable, Toast.LENGTH_LONG).show()
+    /** Caja de vidrio con el icono real de una marca (vector coloreado o PNG con sus colores). */
+    private fun brandIconBox(iconRes: Int, size: Int, tintWithPalette: Boolean = true): View {
+        val box = FrameLayout(this).apply {
+            background = GlassSkin.surface(this@MainActivity, palette, 13, highlighted = true)
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(iconRes)
+            if (tintWithPalette) {
+                setColorFilter(palette.textPrimary)
+            }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val iconSize = (size * 0.62f).toInt().dp
+        box.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
+        return box
+    }
+
+    private fun brandInfoPanel(
+        iconRes: Int,
+        title: String,
+        message: String,
+        tintWithPalette: Boolean = true,
+    ): View {
+        val panel = glassPanel(radius = 22, elevation = 5, highlighted = true)
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(16.dp, 15.dp, 16.dp, 15.dp)
+        }
+        row.addView(
+            brandIconBox(iconRes, 38, tintWithPalette),
+            LinearLayout.LayoutParams(38.dp, 38.dp),
+        )
+        val text = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp, 0, 0, 0)
+        }
+        text.addView(label(title, 14f, palette.textPrimary, bold = true))
+        text.addView(space(4))
+        text.addView(label(message, 12f, palette.textSecondary))
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(row)
+        return panel
+    }
+
+    private fun brandLinkPanel(
+        iconRes: Int,
+        title: String,
+        handle: String,
+        url: String,
+    ): View {
+        val panel = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            background = GlassSkin.clickableSurface(this@MainActivity, palette, 22)
+            elevation = 5.dp.toFloat()
+            isClickable = true
+            isFocusable = true
+            setPadding(15.dp, 14.dp, 15.dp, 14.dp)
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(this@MainActivity, R.string.external_link_unavailable, Toast.LENGTH_LONG).show()
+                }
             }
         }
+        panel.addView(brandIconBox(iconRes, 42), LinearLayout.LayoutParams(42.dp, 42.dp))
+        val textBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(13.dp, 0, 8.dp, 0)
+        }
+        textBlock.addView(label(title, 15f, palette.textPrimary, bold = true))
+        textBlock.addView(space(4))
+        textBlock.addView(label(handle, 12f, palette.textSecondary))
+        panel.addView(textBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(label("›", 25f, palette.accent))
+        addTouchFeedback(panel)
+        return panel
+    }
+
+    /** Botón de GitHub: visible con su icono, pero deshabilitado mientras el usuario lo decida. */
+    private fun disabledBrandPanel(iconRes: Int, title: String, subtitle: String): View {
+        val panel = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            background = GlassSkin.surface(this@MainActivity, palette, 22)
+            elevation = 5.dp.toFloat()
+            alpha = 0.6f
+            setPadding(15.dp, 14.dp, 15.dp, 14.dp)
+        }
+        panel.addView(brandIconBox(iconRes, 42), LinearLayout.LayoutParams(42.dp, 42.dp))
+        val textBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(13.dp, 0, 8.dp, 0)
+        }
+        textBlock.addView(label(title, 15f, palette.textPrimary, bold = true))
+        textBlock.addView(space(4))
+        textBlock.addView(label(subtitle, 12f, palette.textSecondary))
+        panel.addView(textBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        return panel
+    }
 
     private fun buildUpdater(parent: LinearLayout) {
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
@@ -2234,6 +2440,106 @@ class MainActivity : Activity() {
             },
         )
 
+    /** Clave normalizada del modo de captura (single_app = preguntar cada vez). */
+    private fun currentCaptureModeKey(): String {
+        val stored = preferences.getString(KEY_CAPTURE_MODE, DEFAULT_CAPTURE_MODE)
+        val normalized = when (stored) {
+            CaptureModeOption.FULL_SCREEN.key, "Full screen" -> CaptureModeOption.FULL_SCREEN.key
+            else -> CaptureModeOption.SINGLE_APP.key
+        }
+        if (stored != normalized) {
+            preferences.edit().putString(KEY_CAPTURE_MODE, normalized).apply()
+        }
+        return normalized
+    }
+
+    private fun currentCaptureModeLabel(): String = getString(
+        if (currentCaptureModeKey() == CaptureModeOption.FULL_SCREEN.key) {
+            R.string.capture_mode_full_screen
+        } else {
+            R.string.capture_mode_single_app
+        },
+    )
+
+    private fun captureModeKeyForLabel(label: String): String? = when (label) {
+        getString(R.string.capture_mode_single_app) -> CaptureModeOption.SINGLE_APP.key
+        getString(R.string.capture_mode_full_screen) -> CaptureModeOption.FULL_SCREEN.key
+        else -> null
+    }
+
+    private fun currentDurationKey(): String {
+        val stored = preferences.getString(KEY_DURATION, DEFAULT_DURATION)
+        val normalized = when (stored) {
+            "5m", "5 min" -> "5m"
+            "15m", "15 min" -> "15m"
+            "30m", "30 min" -> "30m"
+            "60m", "60 min" -> "60m"
+            else -> "unlimited"
+        }
+        if (stored != normalized) {
+            preferences.edit().putString(KEY_DURATION, normalized).apply()
+        }
+        return normalized
+    }
+
+    private fun currentDurationLabel(): String = getString(
+        when (currentDurationKey()) {
+            "5m" -> R.string.duration_5m
+            "15m" -> R.string.duration_15m
+            "30m" -> R.string.duration_30m
+            "60m" -> R.string.duration_60m
+            else -> R.string.duration_unlimited
+        },
+    )
+
+    private fun durationKeyForLabel(label: String): String? = when (label) {
+        getString(R.string.duration_unlimited) -> "unlimited"
+        getString(R.string.duration_5m) -> "5m"
+        getString(R.string.duration_15m) -> "15m"
+        getString(R.string.duration_30m) -> "30m"
+        getString(R.string.duration_60m) -> "60m"
+        else -> null
+    }
+
+    private fun currentBubbleOpacityLabel(): String {
+        val stored = preferences.getInt(KEY_BUBBLE_OPACITY, DEFAULT_BUBBLE_OPACITY)
+        val value = when {
+            stored <= 40 -> 40
+            stored >= 100 -> 100
+            else -> 70
+        }
+        if (stored != value) {
+            preferences.edit().putInt(KEY_BUBBLE_OPACITY, value).apply()
+        }
+        return "$value%"
+    }
+
+    private fun bubbleOpacityKeyForLabel(label: String): Int? = when (label) {
+        "40%" -> 40
+        "70%" -> 70
+        "100%" -> 100
+        else -> null
+    }
+
+    /** Solo se ofrecen los FPS que la pantalla y el codificador aceptan de verdad. */
+    private fun fpsChoices(): List<String> =
+        try {
+            CaptureSizeResolver.supportedFpsOptions(this)
+                .map { fps -> getString(R.string.fps_value, fps.value) }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "No se pudo consultar los FPS soportados", e)
+            listOf(
+                getString(R.string.fps_value, 30),
+                getString(R.string.fps_value, 60),
+            )
+        }
+
+    private fun fpsKeyForLabel(label: String): String? =
+        Regex("^(\\d+) FPS$").find(label.trim())?.let { "${it.groupValues[1]} FPS" } ?: when (label) {
+            "30 FPS", "60 FPS", "90 FPS", "120 FPS" -> label
+            else -> null
+        }
+
     private fun captureIsActive(): Boolean = captureSnapshot.state in setOf(
         CaptureGateway.State.STARTING,
         CaptureGateway.State.RECORDING,
@@ -2503,13 +2809,20 @@ class MainActivity : Activity() {
             KEY_AUDIO_SOURCE -> currentAudioSourceLabel()
             KEY_QUALITY -> currentQualityLabel()
             KEY_THEME -> currentThemeLabel()
+            KEY_CAPTURE_MODE -> currentCaptureModeLabel()
+            KEY_DURATION -> currentDurationLabel()
+            KEY_BUBBLE_OPACITY -> currentBubbleOpacityLabel()
             else -> preferences.getString(row.preferenceKey, row.defaultValue).orEmpty()
+        }
+        val choices = when (row.preferenceKey) {
+            KEY_LANGUAGE -> languageChoices()
+            KEY_FPS -> fpsChoices()
+            else -> resources.getStringArray(row.optionsResource).toList()
         }
         showOptions(
             row.title,
             selected,
-            if (row.preferenceKey == KEY_LANGUAGE) languageChoices()
-            else resources.getStringArray(row.optionsResource).toList(),
+            choices,
         ) { choice ->
             if (row.preferenceKey == KEY_THEME) {
                 val value = themeKeyForLabel(choice)
@@ -2535,6 +2848,38 @@ class MainActivity : Activity() {
                     ),
                 )
                 recreate()
+            } else if (row.preferenceKey == KEY_FPS) {
+                val fpsKey = fpsKeyForLabel(choice)
+                if (fpsKey == null) {
+                    Toast.makeText(this, R.string.capture_settings_invalid, Toast.LENGTH_SHORT).show()
+                    return@showOptions
+                }
+                preferences.edit().putString(KEY_FPS, fpsKey).apply()
+                showPage(Page.SETTINGS, animate = false)
+            } else if (row.preferenceKey == KEY_CAPTURE_MODE) {
+                val modeKey = captureModeKeyForLabel(choice)
+                if (modeKey == null) {
+                    Toast.makeText(this, R.string.capture_settings_invalid, Toast.LENGTH_SHORT).show()
+                    return@showOptions
+                }
+                preferences.edit().putString(KEY_CAPTURE_MODE, modeKey).apply()
+                showPage(Page.SETTINGS, animate = false)
+            } else if (row.preferenceKey == KEY_DURATION) {
+                val durationKey = durationKeyForLabel(choice)
+                if (durationKey == null) {
+                    Toast.makeText(this, R.string.capture_settings_invalid, Toast.LENGTH_SHORT).show()
+                    return@showOptions
+                }
+                preferences.edit().putString(KEY_DURATION, durationKey).apply()
+                showPage(Page.SETTINGS, animate = false)
+            } else if (row.preferenceKey == KEY_BUBBLE_OPACITY) {
+                val opacity = bubbleOpacityKeyForLabel(choice)
+                if (opacity == null) {
+                    Toast.makeText(this, R.string.capture_settings_invalid, Toast.LENGTH_SHORT).show()
+                    return@showOptions
+                }
+                preferences.edit().putInt(KEY_BUBBLE_OPACITY, opacity).apply()
+                showPage(Page.SETTINGS, animate = false)
             } else if (row.preferenceKey == KEY_AUDIO_SOURCE) {
                 val value = audioSourceKeyForLabel(choice)
                 if (value == null) {
@@ -2630,13 +2975,22 @@ class MainActivity : Activity() {
         private const val KEY_GAMING_MODE = "gaming_mode_enabled"
         private const val KEY_CAPTURE_PERMISSION_REQUESTED = "capture_permission_requested"
         private const val KEY_OVERLAY_PERMISSION_PROMPTED = "overlay_permission_prompted"
+        private const val KEY_CAPTURE_MODE = "capture_mode"
+        private const val KEY_DURATION = "duration_limit"
+        private const val KEY_BUBBLE_OPACITY = "bubble_opacity"
+        private const val KEY_SAFETY_ALERTS = "safety_alerts_enabled"
+        private const val KEY_STOP_LOW_STORAGE = "stop_on_low_storage"
 
         private const val DEFAULT_RESOLUTION = "1080p"
         private const val RESOLUTION_SCREEN = "screen"
         private const val DEFAULT_FPS = "30 FPS"
         private const val DEFAULT_QUALITY = "Balanced"
-        private const val DEFAULT_AUDIO_SOURCE = "Microphone"
+        // Por defecto se graba el audio del dispositivo; el micrófono es opcional.
+        private const val DEFAULT_AUDIO_SOURCE = "Device audio"
         private const val DEFAULT_AUDIO_CHANNELS = "stereo"
+        private const val DEFAULT_CAPTURE_MODE = "single_app"
+        private const val DEFAULT_DURATION = "unlimited"
+        private const val DEFAULT_BUBBLE_OPACITY = 70
         private const val LANGUAGE_AUTO = "auto"
 
         private const val THEME_SYSTEM = "System"

@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -21,7 +22,12 @@ import java.util.Locale
 /** Prepara, publica, lista, obtiene miniaturas y elimina grabaciones exclusivas de SmoothRec. */
 class RecordingStore(private val context: Context) {
 
-    data class PendingRecording(val uri: Uri, val displayName: String)
+    data class PendingRecording(
+        val uri: Uri,
+        val displayName: String,
+        /** Ruta real en Android 6–9, donde el motor escribe sin descriptor. */
+        val dataPath: String?,
+    )
 
     data class RecordingItem(
         val id: Long,
@@ -35,6 +41,7 @@ class RecordingStore(private val context: Context) {
     )
 
     fun prepare(displayName: String = defaultDisplayName()): PendingRecording {
+        var dataPath: String? = null
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
             put(MediaStore.MediaColumns.MIME_TYPE, MIME_TYPE)
@@ -45,14 +52,15 @@ class RecordingStore(private val context: Context) {
                 val moviesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
                 val targetDir = File(moviesDir, SUBDIRECTORY)
                 if (!targetDir.exists()) targetDir.mkdirs()
-                put(MediaStore.MediaColumns.DATA, File(targetDir, displayName).absolutePath)
+                dataPath = File(targetDir, displayName).absolutePath
+                put(MediaStore.MediaColumns.DATA, dataPath)
             }
         }
 
         val collection = videoCollectionUri()
         val uri = context.contentResolver.insert(collection, values)
             ?: throw IOException("MediaStore no devolvió Uri para la grabación")
-        return PendingRecording(uri, displayName)
+        return PendingRecording(uri, displayName, dataPath)
     }
 
     fun openForWrite(pending: PendingRecording): ParcelFileDescriptor =
@@ -60,7 +68,20 @@ class RecordingStore(private val context: Context) {
             ?: throw IOException("No se pudo abrir el descriptor del vídeo")
 
     fun publish(pending: PendingRecording) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // El motor escribió directamente en la ruta pública: avisamos a
+            // MediaStore para que actualice tamaño y metadatos del vídeo.
+            val path = pending.dataPath ?: return
+            runCatching {
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(path),
+                    arrayOf(MIME_TYPE),
+                    null,
+                )
+            }
+            return
+        }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.IS_PENDING, 0)
         }
@@ -69,6 +90,11 @@ class RecordingStore(private val context: Context) {
 
     fun discard(pending: PendingRecording) {
         runCatching { context.contentResolver.delete(pending.uri, null, null) }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // El motor escribió directamente en disco (sin descriptor): eliminamos
+            // el archivo real para no dejar vídeos huérfanos de la sesión fallida.
+            pending.dataPath?.let { path -> runCatching { java.io.File(path).delete() } }
+        }
     }
 
     private fun defaultDisplayName(): String {

@@ -60,10 +60,18 @@ class CaptureSession(
         val config = resolution.config
         appliedResolution = resolution
         try {
-            pending = store.prepare()
-            descriptor = store.openForWrite(pending!!)
+            val prepared = store.prepare()
+            pending = prepared
             val sessionStartNs = System.nanoTime()
-            val newMuxer = Mp4Muxer(descriptor!!)
+            val newMuxer = if (prepared.dataPath != null) {
+                // Android 6–9: MediaMuxer(int) no existe antes de API 26; usamos la
+                // ruta pública que MediaStore ya creó para esta grabación.
+                Mp4Muxer(fileDescriptor = null, filePath = prepared.dataPath)
+            } else {
+                val opened = store.openForWrite(prepared)
+                descriptor = opened
+                Mp4Muxer(opened)
+            }
             muxer = newMuxer
 
             val audioSetup = AudioCaptureFactory.create(
@@ -153,7 +161,10 @@ class CaptureSession(
                 "Grabación iniciada: ${config.width}x${config.height}@${config.frameRate} " +
                     "${config.bitRate / 1_000_000}Mbps watermark=${settings.watermarkEnabled}",
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Throwable: un enlace JNI/API ausente lanza Error (p. ej. NoSuchMethodError),
+            // no Exception. Liberamos la sesión y lo propagamos para no dejar el
+            // muxer/encoder a medias.
             Log.e(TAG, "No se pudo iniciar la grabación", e)
             release()
             throw e

@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources><string name="profile_light">Ligero</string>
-    <string name="capture_mode_single_app">Una app</string>
+    <string name="capture_mode_single_app">Preguntar cada vez</string>
     <string name="capture_mode_full_screen">Pantalla completa</string>
     <string name="session_not_active">La sesión no está activa. Abre SmoothRec y toca Grabar para autorizar la captura.</string>
     <string name="overlay_hidden_during_recording">La barra se oculta durante la grabación. Usa la notificación para pausar o detener.</string>

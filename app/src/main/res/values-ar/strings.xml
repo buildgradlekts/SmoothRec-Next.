@@ -31,7 +31,7 @@
     <string name="settings_preview_message">تُحفظ هذه التفضيلات محليًا وتُطبّق عند بدء الالتقاط.</string>
     <string name="capture_group">الفيديو</string>
     <string name="resolution_description">اختر أبعاد الالتقاط</string>
-    <string name="fps_description">اختر معدل إطارات الالتقاط</string>
+    <string name="fps_description">اختر معدل إطارات الالتقاط؛ تُعرض المعدلات المدعومة من هذه الشاشة والمُشفِّر فقط</string>
     <string name="video_quality">جودة الفيديو</string>
     <string name="quality_description">وازن بين التفاصيل وحجم الملف</string>
     <string name="audio_group">الصوت</string>
@@ -40,7 +40,7 @@
     <string name="audio_channels">قنوات الصوت</string>
     <string name="audio_channels_description">اختر أحاديًا أو استريو؛ قد يضبط المحرك الخيار وفق دعم الجهاز</string>
     <string name="microphone">الميكروفون</string>
-    <string name="microphone_description">تضمين صوت الميكروفون</string>
+    <string name="microphone_description">تضمين صوت الميكروفون؛ عند الإيقاف يُستخدم صوت الجهاز</string>
     <string name="appearance_group">المظهر</string>
     <string name="theme">السمة</string>
     <string name="theme_description">اختر النظام أو Clear Glass أو Shadow Glass</string>
@@ -105,7 +105,7 @@
     <string name="credits_instagram">Instagram</string>
     <string name="credits_tiktok">TikTok</string>
     <string name="credits_github">مستودع GitHub</string>
-    <string name="credits_github_unconfirmed">معطّل حتى تأكيد عنوان URL العام للمستودع.</string>
+    <string name="credits_github_unconfirmed">github.com/buildgradlekts/SmoothRec-Next.</string>
     <string name="updater_title">محدّث SmoothRec Next</string>
     <string name="updater_subtitle">إعداد قناة التحديثات</string>
     <string name="updater_status_disabled">التحديثات غير مهيأة</string>
@@ -202,4 +202,17 @@
     <string name="theme_system_option">النظام</string>
     <string name="theme_clear_option">Clear Glass</string>
     <string name="theme_shadow_option">Shadow Glass</string>
+    <string name="fps_value">%1$d إطارًا/ث</string>
+    <string name="capture_mode">وضع الالتقاط</string>
+    <string name="capture_mode_description">اسأل في كل مرة أو فرض ملء الشاشة على Android 14 والإحدث</string>
+    <string name="recording_group">التسجيل</string>
+    <string name="duration">حد المدة</string>
+    <string name="duration_description">إيقاف وحفظ تلقائيًا بعد المدة المختارة</string>
+    <string name="bubble_opacity">عتامة الفقاعة</string>
+    <string name="bubble_opacity_description">شفافية أداة التحكم العائمة أثناء التسجيل</string>
+    <string name="safety_alerts">تنبيهات الأمان</string>
+    <string name="safety_alerts_description">إظهار تنبيهات التخزين ودرجة الحرارة أثناء التسجيل</string>
+    <string name="stop_low_storage">التوقف عند انخفاض المساحة بشدة</string>
+    <string name="stop_low_storage_description">إيقاف وحفظ قبل نفاد مساحة الجهاز</string>
+    <string name="capture_notification_permission_reason">يحافظ إشعار التسجيل على عمل محرك الالتقاط ويعرض أزرار الإيقاف المؤقت والإيقاف. رفضه لا يمنع التسجيل.</string>
 </resources>

@@ -1,10 +1,10 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="profile_light">Light</string>
-    <string name="capture_mode_single_app">Una app</string>
-    <string name="capture_mode_full_screen">Pantalla completa</string>
-    <string name="session_not_active">Sesión no activa. Abre SmoothRec y toca Grabar para autorizar la captura.</string>
-    <string name="overlay_hidden_during_recording">Barra oculta al grabar. Usa la notificación para pausar o detener.</string>
+    <string name="capture_mode_single_app">Ask each time</string>
+    <string name="capture_mode_full_screen">Full screen</string>
+    <string name="session_not_active">Session not active. Open SmoothRec and tap Record to authorize capture.</string>
+    <string name="overlay_hidden_during_recording">Controls hidden while recording. Use the notification to pause or stop.</string>
     <string name="profile_balanced">Balanced</string>
     <string name="profile_quality">Quality</string>
     <string name="quality_auto">Auto</string>

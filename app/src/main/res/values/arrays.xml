@@ -24,6 +24,22 @@
         <item>@string/channel_stereo</item>
         <item>@string/channel_mono</item>
     </string-array>
+    <string-array name="capture_mode_options">
+        <item>@string/capture_mode_single_app</item>
+        <item>@string/capture_mode_full_screen</item>
+    </string-array>
+    <string-array name="duration_options">
+        <item>@string/duration_unlimited</item>
+        <item>@string/duration_5m</item>
+        <item>@string/duration_15m</item>
+        <item>@string/duration_30m</item>
+        <item>@string/duration_60m</item>
+    </string-array>
+    <string-array name="bubble_opacity_options">
+        <item>40%</item>
+        <item>70%</item>
+        <item>100%</item>
+    </string-array>
     <string-array name="theme_options">
         <item>@string/theme_system_option</item>
         <item>@string/theme_clear_option</item>

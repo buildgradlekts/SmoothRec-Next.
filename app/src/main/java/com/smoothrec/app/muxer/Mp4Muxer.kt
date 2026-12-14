@@ -3,6 +3,7 @@ package com.smoothrec.app.muxer
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.smoothrec.app.audio.CaptureDiagnostics
@@ -18,8 +19,15 @@ import kotlin.math.abs
  * - Alinea el origen común cuando todas las pistas han entregado su primera muestra,
  *   conservando el desfase real y protegiendo frente a épocas de reloj distintas.
  * - Garantiza PTS estrictamente monótonos por pista.
+ *
+ * Compatibilidad: el constructor `MediaMuxer(int, int)` solo existe desde API 26.
+ * En Android 6–7.1 (API 23–25) se escribe directamente en la ruta pública que ya
+ * usa `RecordingStore` para MediaStore, evitando `NoSuchMethodError`.
  */
-class Mp4Muxer(private val fileDescriptor: ParcelFileDescriptor) : EncoderOutput {
+class Mp4Muxer(
+    private val fileDescriptor: ParcelFileDescriptor?,
+    private val filePath: String? = null,
+) : EncoderOutput {
 
     private data class PendingSample(
         val trackId: String,
@@ -65,9 +73,22 @@ class Mp4Muxer(private val fileDescriptor: ParcelFileDescriptor) : EncoderOutput
 
     private fun ensureMuxer() {
         if (muxer == null) {
-            muxer = MediaMuxer(
-                fileDescriptor.fileDescriptor,
-                MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4,
+            muxer = if (filePath != null) {
+                MediaMuxer(filePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && fileDescriptor != null) {
+                MediaMuxer(
+                    fileDescriptor.fileDescriptor,
+                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4,
+                )
+            } else {
+                throw IllegalStateException(
+                    "MediaMuxer necesita una ruta en Android 6–7.1 (API ${Build.VERSION.SDK_INT})",
+                )
+            }
+            Log.i(
+                TAG,
+                if (filePath != null) "Muxer: ruta directa compatible pre-API 26"
+                else "Muxer: descriptor MediaStore",
             )
         }
     }

@@ -206,15 +206,16 @@ object CaptureSizeResolver {
                 short = sourceShort
             }
             ResolutionOption.P1080 -> {
-                val scale = min(
-                    MAX_LONG_SIDE.toFloat() / sourceLong,
-                    MAX_SHORT_SIDE.toFloat() / sourceShort,
-                )
-                long = sourceLong * scale
-                short = sourceShort * scale
+                // 1080p significa lado corto = 1080, no "caber en 1920×1080".
+                // En pantallas 20:9 esto produce p. ej. 2400×1080 (o 1080×2400)
+                // y deja que los límites reales del códec recorten si hace falta.
+                short = min(TARGET_1080.toFloat(), sourceShort)
+                long = short * sourceLong / sourceShort
             }
             ResolutionOption.P720 -> {
-                short = TARGET_720.toFloat()
+                // Igual para 720p: conserva la relación de aspecto real de la
+                // pantalla (1600×720, 1280×720, 960×720…), no fuerza 16:9.
+                short = min(TARGET_720.toFloat(), sourceShort)
                 long = short * sourceLong / sourceShort
             }
         }
@@ -350,6 +351,6 @@ object CaptureSizeResolver {
 
     private const val TAG = "CaptureSizeResolver"
     private const val MAX_LONG_SIDE = 1920
-    private const val MAX_SHORT_SIDE = 1080
+    private const val TARGET_1080 = 1080
     private const val TARGET_720 = 720
 }

@@ -6,4 +6,12 @@
         <item name="android:navigationBarColor">@color/color_primary_dark</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+    <!-- Los AlertDialog del sistema seguían en claro con el tema Shadow Glass.
+         Este tema se aplica solo al builder cuando la paleta activa es oscura. -->
+    <style name="Theme.SmoothRec.Dark.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/color_accent_dark</item>
+        <item name="android:windowBackground">@color/engine_overlay_dark_background</item>
+        <item name="android:textColorPrimary">#FFF6F7F9</item>
+        <item name="android:textColorSecondary">#FFB2B7BF</item>
+    </style>
 </resources>

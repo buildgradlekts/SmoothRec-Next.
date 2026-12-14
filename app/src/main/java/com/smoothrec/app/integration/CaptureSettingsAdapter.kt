@@ -5,6 +5,7 @@ import com.smoothrec.app.R
 import com.smoothrec.app.recording.AudioSourceOption
 import com.smoothrec.app.recording.CaptureModeOption
 import com.smoothrec.app.recording.ChannelOption
+import com.smoothrec.app.recording.DurationLimitOption
 import com.smoothrec.app.recording.FpsOption
 import com.smoothrec.app.recording.RecordingSettings
 import com.smoothrec.app.recording.ResolutionOption
@@ -20,6 +21,11 @@ internal data class CaptureSettingsSelection(
     val microphoneEnabled: Boolean,
     val watermarkEnabled: Boolean,
     val theme: String,
+    val captureMode: String = CaptureModeOption.SINGLE_APP.key,
+    val duration: String = DurationLimitOption.UNLIMITED.key,
+    val bubbleOpacity: Int = 70,
+    val safetyAlertsEnabled: Boolean = true,
+    val stopOnLowStorage: Boolean = false,
 )
 
 internal sealed interface CaptureSettingsAdaptation {
@@ -48,6 +54,8 @@ internal object CaptureSettingsAdapter {
         val fps = when (selection.fps) {
             "30 FPS" -> FpsOption.FPS_30
             "60 FPS" -> FpsOption.FPS_60
+            "90 FPS" -> FpsOption.FPS_90
+            "120 FPS" -> FpsOption.FPS_120
             else -> return CaptureSettingsAdaptation.Unsupported(
                 context.getString(R.string.capture_settings_invalid),
             )
@@ -62,15 +70,20 @@ internal object CaptureSettingsAdapter {
             )
         }
         val audioSource = when (selection.audioSource) {
-            "Microphone" -> {
-                if (!selection.microphoneEnabled) {
-                    return CaptureSettingsAdaptation.Unsupported(
-                        context.getString(R.string.capture_no_audio_mode),
-                    )
-                }
+            // El micrófono es opcional: con el interruptor apagado la grabación
+            // usa audio del dispositivo en lugar de bloquear el inicio.
+            "Microphone" -> if (selection.microphoneEnabled) {
                 AudioSourceOption.MIC
+            } else {
+                AudioSourceOption.INTERNAL
             }
-            "Device audio" -> AudioSourceOption.INTERNAL
+            // "Device audio" + interruptor de micrófono activo = combinación
+            // de ambas fuentes, igual que "Device audio + microphone".
+            "Device audio" -> if (selection.microphoneEnabled) {
+                AudioSourceOption.MIXED
+            } else {
+                AudioSourceOption.INTERNAL
+            }
             "Device audio + microphone" -> if (selection.microphoneEnabled) {
                 AudioSourceOption.MIXED
             } else {
@@ -102,8 +115,12 @@ internal object CaptureSettingsAdapter {
             audioSource = audioSource,
             channels = channels,
             watermarkEnabled = selection.watermarkEnabled,
-            captureMode = CaptureModeOption.SINGLE_APP,
+            captureMode = CaptureModeOption.fromKey(selection.captureMode),
             themeMode = theme,
+            durationLimit = DurationLimitOption.fromKey(selection.duration),
+            bubbleOpacityPercent = selection.bubbleOpacity.coerceIn(25, 100),
+            safetyAlertsEnabled = selection.safetyAlertsEnabled,
+            stopOnLowStorage = selection.stopOnLowStorage,
         )
         return CaptureSettingsAdaptation.Supported(settings)
     }
