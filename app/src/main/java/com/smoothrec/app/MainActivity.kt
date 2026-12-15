@@ -60,7 +60,6 @@ class MainActivity : Activity() {
         GAMING_MONITOR,
         GAMING_SETTINGS,
         WELCOME,
-        CREDITS,
         UPDATER,
     }
 
@@ -617,7 +616,6 @@ class MainActivity : Activity() {
             Page.GAMING_MONITOR,
             Page.SETTINGS,
             Page.LIBRARY,
-            Page.CREDITS,
             Page.UPDATER,
             -> showPage(Page.HOME, animate = true)
         }
@@ -662,7 +660,6 @@ class MainActivity : Activity() {
             Page.GAMING_MONITOR -> buildGamingMonitor(content)
             Page.GAMING_SETTINGS -> buildGamingSettings(content)
             Page.WELCOME -> buildWelcome(content)
-            Page.CREDITS -> buildCredits(content)
             Page.UPDATER -> buildUpdater(content)
         }
 
@@ -737,7 +734,6 @@ class MainActivity : Activity() {
             Page.GAMING_MONITOR -> getString(R.string.gaming_monitor_title)
             Page.GAMING_SETTINGS -> getString(R.string.gaming_settings_title)
             Page.WELCOME -> getString(R.string.welcome_title)
-            Page.CREDITS -> getString(R.string.credits_title)
             Page.UPDATER -> getString(R.string.updater_title)
         }
         val subtitle = when (target) {
@@ -747,7 +743,6 @@ class MainActivity : Activity() {
             Page.GAMING_MONITOR -> getString(R.string.gaming_monitor_subtitle)
             Page.GAMING_SETTINGS -> getString(R.string.gaming_settings_subtitle)
             Page.WELCOME -> getString(R.string.welcome_subtitle)
-            Page.CREDITS -> getString(R.string.credits_subtitle)
             Page.UPDATER -> getString(R.string.updater_subtitle)
         }
         titleBlock.addView(label(title, 18f, palette.textPrimary, bold = true))
@@ -761,7 +756,7 @@ class MainActivity : Activity() {
         val isHome = target == Page.HOME
         val backTarget = when (target) {
             Page.GAMING_SETTINGS -> Page.GAMING_MONITOR
-            Page.CREDITS, Page.UPDATER -> Page.SETTINGS
+            Page.UPDATER -> Page.SETTINGS
             Page.WELCOME -> if (welcomeReturnsToSettings) Page.SETTINGS else Page.HOME
             Page.HOME -> Page.HOME
             else -> Page.HOME
@@ -1076,21 +1071,14 @@ class MainActivity : Activity() {
         parent.addView(space(10))
         parent.addView(
             actionPanel(
-                GlassIcon.BRAND,
-                getString(R.string.credits_title),
-                getString(R.string.credits_subtitle),
-            ) { showPage(Page.CREDITS, animate = true) },
-            matchWidth(),
-        )
-        parent.addView(space(10))
-        parent.addView(
-            actionPanel(
-                GlassIcon.SETTINGS,
+                GlassIcon.UPDATER,
                 getString(R.string.updater_title),
                 getString(R.string.updater_subtitle),
             ) { showPage(Page.UPDATER, animate = true) },
             matchWidth(),
         )
+        parent.addView(space(14))
+        parent.addView(buildCreditsSection(), matchWidth())
     }
 
     private fun addSettingsGroup(
@@ -1623,157 +1611,129 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun buildCredits(parent: LinearLayout) {
-        parent.addView(
-            brandInfoPanel(
-                R.drawable.ic_credits_creator,
-                getString(R.string.credits_creator_title),
-                getString(R.string.credits_creator_name),
-            ),
-            matchWidth(),
+    /** Seccion compacta de creditos al final de ajustes: personas + enlaces. */
+    private fun buildCreditsSection(): View {
+        val panel = glassPanel(radius = 24, elevation = 5)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16.dp, 15.dp, 16.dp, 15.dp)
+        }
+        content.addView(sectionKicker(getString(R.string.credits_title)))
+        content.addView(space(10))
+
+        val people = listOf(
+            Triple(R.drawable.ic_credits_creator, getString(R.string.credits_creator_title), getString(R.string.credits_creator_name)),
+            Triple(R.drawable.ic_credits_openai, getString(R.string.credits_ai_title), getString(R.string.credits_ai_name)),
+            Triple(R.drawable.ic_credits_openclaude, getString(R.string.credits_technical_title), getString(R.string.credits_technical_name)),
         )
-        parent.addView(space(10))
-        parent.addView(
-            brandInfoPanel(
-                R.drawable.ic_credits_openai,
-                getString(R.string.credits_ai_title),
-                getString(R.string.credits_ai_name),
-            ),
-            matchWidth(),
-        )
-        parent.addView(space(10))
-        parent.addView(
-            brandInfoPanel(
-                R.drawable.ic_credits_openclaude,
-                getString(R.string.credits_technical_title),
-                getString(R.string.credits_technical_name),
-                tintWithPalette = false,
-            ),
-            matchWidth(),
-        )
-        parent.addView(space(18))
-        parent.addView(brandLinkPanel(
+        people.forEachIndexed { index, (iconRes, title, name) ->
+            content.addView(creditsPersonRow(iconRes, title, name))
+            if (index != people.lastIndex) content.addView(divider())
+        }
+
+        content.addView(divider())
+        content.addView(space(2))
+        content.addView(sectionKicker(getString(R.string.credits_subtitle)))
+        content.addView(space(8))
+
+        content.addView(creditsLinkRow(
             R.drawable.ic_credits_instagram,
             getString(R.string.credits_instagram),
             "keinerxzv_",
             "https://www.instagram.com/keinerxzv_/",
-        ), matchWidth())
-        parent.addView(space(10))
-        parent.addView(brandLinkPanel(
+        ))
+        content.addView(divider())
+        content.addView(creditsLinkRow(
             R.drawable.ic_credits_tiktok,
             getString(R.string.credits_tiktok),
             "@keinerxzv",
             "https://www.tiktok.com/@keinerxzv",
-        ), matchWidth())
-        parent.addView(space(10))
-        parent.addView(disabledBrandPanel(
+        ))
+        content.addView(divider())
+        content.addView(creditsLinkRow(
             R.drawable.ic_credits_github,
             getString(R.string.credits_github),
             getString(R.string.credits_github_unconfirmed),
-        ), matchWidth())
+            url = null,
+        ))
+
+        panel.addView(content)
+        return panel
     }
 
-    /** Caja de vidrio con el icono real de una marca (vector coloreado o PNG con sus colores). */
-    private fun brandIconBox(iconRes: Int, size: Int, tintWithPalette: Boolean = true): View {
+    private fun creditsIconBox(iconRes: Int): View {
         val box = FrameLayout(this).apply {
-            background = GlassSkin.surface(this@MainActivity, palette, 13, highlighted = true)
+            background = GlassSkin.surface(this@MainActivity, palette, 11, highlighted = true)
         }
         val icon = ImageView(this).apply {
             setImageResource(iconRes)
-            if (tintWithPalette) {
+            if (iconRes != R.drawable.ic_credits_openclaude) {
                 setColorFilter(palette.textPrimary)
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val iconSize = (size * 0.62f).toInt().dp
-        box.addView(icon, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
+        box.addView(icon, FrameLayout.LayoutParams(24.dp, 24.dp, Gravity.CENTER))
         return box
     }
 
-    private fun brandInfoPanel(
-        iconRes: Int,
-        title: String,
-        message: String,
-        tintWithPalette: Boolean = true,
-    ): View {
-        val panel = glassPanel(radius = 22, elevation = 5, highlighted = true)
+    private fun creditsPersonRow(iconRes: Int, title: String, name: String): View {
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
-            setPadding(16.dp, 15.dp, 16.dp, 15.dp)
+            setPadding(0, 6.dp, 0, 6.dp)
         }
-        row.addView(
-            brandIconBox(iconRes, 38, tintWithPalette),
-            LinearLayout.LayoutParams(38.dp, 38.dp),
-        )
+        row.addView(creditsIconBox(iconRes), LinearLayout.LayoutParams(34.dp, 34.dp))
         val text = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12.dp, 0, 0, 0)
         }
         text.addView(label(title, 14f, palette.textPrimary, bold = true))
-        text.addView(space(4))
-        text.addView(label(message, 12f, palette.textSecondary))
+        text.addView(space(3))
+        text.addView(label(name, 12f, palette.textSecondary))
         row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-        panel.addView(row)
-        return panel
+        return row
     }
 
-    private fun brandLinkPanel(
+    private fun creditsLinkRow(
         iconRes: Int,
         title: String,
         handle: String,
-        url: String,
+        url: String?,
     ): View {
-        val panel = LinearLayout(this).apply {
+        val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
-            background = GlassSkin.clickableSurface(this@MainActivity, palette, 22)
-            elevation = 5.dp.toFloat()
-            isClickable = true
-            isFocusable = true
-            setPadding(15.dp, 14.dp, 15.dp, 14.dp)
-            setOnClickListener {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(this@MainActivity, R.string.external_link_unavailable, Toast.LENGTH_LONG).show()
-                }
+            setPadding(0, 6.dp, 0, 6.dp)
+            if (url != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { openExternalLink(url) }
+            } else {
+                alpha = 0.6f
             }
         }
-        panel.addView(brandIconBox(iconRes, 42), LinearLayout.LayoutParams(42.dp, 42.dp))
-        val textBlock = LinearLayout(this).apply {
+        row.addView(creditsIconBox(iconRes), LinearLayout.LayoutParams(34.dp, 34.dp))
+        val text = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(13.dp, 0, 8.dp, 0)
+            setPadding(12.dp, 0, 8.dp, 0)
         }
-        textBlock.addView(label(title, 15f, palette.textPrimary, bold = true))
-        textBlock.addView(space(4))
-        textBlock.addView(label(handle, 12f, palette.textSecondary))
-        panel.addView(textBlock, LinearLayout.LayoutParams(0, -2, 1f))
-        panel.addView(label("›", 25f, palette.accent))
-        addTouchFeedback(panel)
-        return panel
+        text.addView(label(title, 14f, palette.textPrimary, bold = true))
+        text.addView(space(3))
+        text.addView(label(handle, 11.5f, palette.textSecondary))
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        if (url != null) {
+            row.addView(label("›", 20f, palette.accent))
+            addTouchFeedback(row)
+        }
+        return row
     }
 
-    /** Botón de GitHub: visible con su icono, pero deshabilitado mientras el usuario lo decida. */
-    private fun disabledBrandPanel(iconRes: Int, title: String, subtitle: String): View {
-        val panel = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            orientation = LinearLayout.HORIZONTAL
-            background = GlassSkin.surface(this@MainActivity, palette, 22)
-            elevation = 5.dp.toFloat()
-            alpha = 0.6f
-            setPadding(15.dp, 14.dp, 15.dp, 14.dp)
+    private fun openExternalLink(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.external_link_unavailable, Toast.LENGTH_LONG).show()
         }
-        panel.addView(brandIconBox(iconRes, 42), LinearLayout.LayoutParams(42.dp, 42.dp))
-        val textBlock = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(13.dp, 0, 8.dp, 0)
-        }
-        textBlock.addView(label(title, 15f, palette.textPrimary, bold = true))
-        textBlock.addView(space(4))
-        textBlock.addView(label(subtitle, 12f, palette.textSecondary))
-        panel.addView(textBlock, LinearLayout.LayoutParams(0, -2, 1f))
-        return panel
     }
 
     private fun buildUpdater(parent: LinearLayout) {
@@ -1786,7 +1746,7 @@ class MainActivity : Activity() {
         }
         parent.addView(
             infoPanel(
-                GlassIcon.SETTINGS,
+                GlassIcon.UPDATER,
                 getString(R.string.updater_status_disabled),
                 getString(R.string.updater_disabled_reason),
             ),
@@ -2129,7 +2089,7 @@ class MainActivity : Activity() {
         parent.addView(space(12))
         parent.addView(
             actionPanel(
-                GlassIcon.SETTINGS,
+                GlassIcon.GAMING,
                 getString(R.string.gaming_configuration_action),
                 getString(R.string.gaming_settings_subtitle),
             ) {
@@ -2250,7 +2210,7 @@ class MainActivity : Activity() {
     private fun buildGamingSettings(parent: LinearLayout) {
         parent.addView(
             infoPanel(
-                GlassIcon.SETTINGS,
+                GlassIcon.GAMING,
                 getString(R.string.gaming_settings_title),
                 getString(R.string.gaming_mode_scope),
             ),

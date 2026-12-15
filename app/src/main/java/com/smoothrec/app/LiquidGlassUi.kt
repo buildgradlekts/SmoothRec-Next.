@@ -66,23 +66,23 @@ internal data class GlassPalette(
 
         fun dark() = GlassPalette(
             isDark = true,
-            // Grafito: grises profundos con matiz neutro, no negro puro,
-            // para que el vidrio conserve reflejo y contraste.
-            backgroundTop = Color.rgb(16, 18, 22),
-            backgroundBottom = Color.rgb(9, 11, 14),
-            glowOne = Color.argb(64, 178, 186, 198),
-            glowTwo = Color.argb(26, 255, 59, 82),
-            surfaceTop = Color.argb(198, 46, 50, 58),
-            surfaceBottom = Color.argb(176, 18, 21, 26),
-            surfaceBorder = Color.argb(140, 210, 216, 224),
-            surfaceHighlight = Color.argb(86, 255, 255, 255),
-            textPrimary = Color.rgb(240, 242, 245),
-            textSecondary = Color.rgb(168, 173, 181),
-            accent = Color.rgb(188, 194, 204),
+            // Fondo negro/grafito muy oscuro (casi #0B0C11), no negro puro:
+            // mantiene reflejo de vidrio y contraste sin volverse gris claro.
+            backgroundTop = Color.rgb(11, 12, 17),
+            backgroundBottom = Color.rgb(5, 6, 9),
+            glowOne = Color.argb(52, 178, 186, 198),
+            glowTwo = Color.argb(24, 255, 59, 82),
+            surfaceTop = Color.argb(210, 27, 30, 37),
+            surfaceBottom = Color.argb(195, 12, 14, 18),
+            surfaceBorder = Color.argb(158, 205, 212, 220),
+            surfaceHighlight = Color.argb(72, 255, 255, 255),
+            textPrimary = Color.rgb(246, 247, 250),
+            textSecondary = Color.rgb(164, 170, 182),
+            accent = Color.rgb(201, 206, 214),
             accentSecondary = Color.rgb(255, 38, 63),
             warning = Color.rgb(255, 54, 75),
-            divider = Color.argb(46, 224, 230, 238),
-            ripple = Color.argb(34, 214, 221, 230),
+            divider = Color.argb(40, 224, 230, 238),
+            ripple = Color.argb(32, 214, 221, 230),
         )
     }
 }
@@ -103,6 +103,7 @@ internal enum class GlassIcon {
     RECORD,
     STOP,
     SPARKLE,
+    UPDATER,
 }
 
 internal object GlassSkin {
@@ -361,18 +362,23 @@ internal class GlassIconView(
                 drawBar(canvas, 19f, 3f, 21f, palette.accent)
             }
             GlassIcon.SETTINGS -> {
-                canvas.drawCircle(12f, 12f, 4f, paint)
-                canvas.drawCircle(12f, 12f, 1.2f, paint)
+                // Engranaje: 8 dientes gruesos + anillo + agujero central.
+                paint.strokeWidth = 2.6f
                 for (index in 0 until 8) {
                     val angle = index * Math.PI / 4.0
+                    val cosA = cos(angle).toFloat()
+                    val sinA = sin(angle).toFloat()
                     canvas.drawLine(
-                        (12 + cos(angle) * 6.5).toFloat(),
-                        (12 + sin(angle) * 6.5).toFloat(),
-                        (12 + cos(angle) * 9).toFloat(),
-                        (12 + sin(angle) * 9).toFloat(),
+                        (12 + cosA * 6.8f).toFloat(),
+                        (12 + sinA * 6.8f).toFloat(),
+                        (12 + cosA * 10.2f).toFloat(),
+                        (12 + sinA * 10.2f).toFloat(),
                         paint,
                     )
                 }
+                paint.strokeWidth = 1.8f
+                canvas.drawCircle(12f, 12f, 5.4f, paint)
+                canvas.drawCircle(12f, 12f, 1.6f, paint)
             }
             GlassIcon.LIBRARY -> {
                 bounds.set(3.5f, 4f, 20.5f, 20f)
@@ -464,6 +470,29 @@ internal class GlassIconView(
                 canvas.drawRoundRect(bounds, 1.5f, 1.5f, paint)
             }
             GlassIcon.SPARKLE -> drawSparkle(canvas, 12f, 12f, 7f)
+            GlassIcon.UPDATER -> {
+                // Flecha circular de actualización: arco con punta de flecha.
+                val arcHeight = 7.6f
+                canvas.drawArc(
+                    RectF(12f - arcHeight, 12f - arcHeight, 12f + arcHeight, 12f + arcHeight),
+                    120f,
+                    195f,
+                    false,
+                    paint,
+                )
+                val endAngle = Math.toRadians(315.0)
+                val tipX = (12 + arcHeight * Math.cos(endAngle)).toFloat()
+                val tipY = (12 + arcHeight * Math.sin(endAngle)).toFloat()
+                val tangent = endAngle + Math.PI / 2
+                val barb = 3.4f
+                val a1 = tangent + 0.55f
+                val a2 = tangent - 0.55f
+                path.reset()
+                path.moveTo(tipX - barb * kotlin.math.cos(a1).toFloat(), tipY - barb * kotlin.math.sin(a1).toFloat())
+                path.lineTo(tipX, tipY)
+                path.lineTo(tipX - barb * kotlin.math.cos(a2).toFloat(), tipY - barb * kotlin.math.sin(a2).toFloat())
+                canvas.drawPath(path, paint)
+            }
         }
     }
 
